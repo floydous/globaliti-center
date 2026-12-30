@@ -1,5 +1,4 @@
 import { chromium } from 'playwright'
-import fs from 'node:fs'
 import path from 'node:path'
 
 const artifactDir = path.resolve('C:/Users/brat/.gemini/antigravity/brain/bae368b1-7950-4b22-a3e9-ab528fe59e28')

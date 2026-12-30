@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
+import { isTailscaleHostname, isTailscaleIpv4 } from './tailscale.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -20,20 +21,19 @@ const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 const KEY_PATTERN = /^gsk_[A-Za-z0-9_-]{8,}$/
 const MODEL_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/
 const MAX_BODY_BYTES = 1024 * 1024
-const MAX_MESSAGES = 40
-const MAX_COMPLETION_TOKENS = 4096
+const MAX_MESSAGES = 18
+const MAX_SINGLE_MESSAGE_CHARS = 16_000
+const MAX_TOTAL_MESSAGE_CHARS = 20_000
+const MAX_COMPLETION_TOKENS = 2048
 const UPSTREAM_TIMEOUT_MS = 60_000
 const TOKEN_HEADER = 'x-globaliti-token'
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 
-// Rantai model resmi Groq, dari yang paling pintar ke paling dasar.
+// Rantai model aktif Groq (diverifikasi lewat /v1/models): qwen/qwen3.8-27b mendukung parallel tool calling.
 const TEST_MODELS = [
+  'qwen/qwen3.8-27b',
   'openai/gpt-oss-120b',
   'openai/gpt-oss-20b',
-  'llama-3.3-70b-versatile',
-  'llama-3.1-8b-instant',
-  'mixtral-8x7b-32768',
-  'gemma2-9b-it',
 ]
 
 export function readKey() {
@@ -107,7 +107,14 @@ const sendJson = (res, status, payload) => {
   res.end(JSON.stringify(payload))
 }
 
-const hostnameOf = (host = '') => String(host).toLowerCase().replace(/:\d+$/, '')
+const hostnameOf = (host = '') => {
+  const value = String(host).toLowerCase().trim()
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']')
+    return end >= 0 ? value.slice(0, end + 1) : value
+  }
+  return value.replace(/:\d+$/, '')
+}
 
 const sameToken = (given, expected) => {
   const a = Buffer.from(String(given))
@@ -132,7 +139,10 @@ export function authorize(req) {
     return { status: 503, message: 'GLOBALITI_API_TOKEN belum diatur di server, asisten AI dinonaktifkan' }
   }
   const extra = (process.env.GLOBALITI_ALLOWED_HOSTS || '').split(',').map((host) => host.trim().toLowerCase()).filter(Boolean)
-  if (!extra.includes('*') && ![...LOCAL_HOSTS, ...extra].includes(hostnameOf(req.headers.host))) {
+  const hostname = hostnameOf(req.headers.host)
+  const onTailscaleSocket = isTailscaleIpv4(req.socket?.localAddress)
+  const tailscaleAllowed = onTailscaleSocket && isTailscaleHostname(hostname)
+  if (!tailscaleAllowed && !extra.includes('*') && ![...LOCAL_HOSTS, ...extra].includes(hostname)) {
     return { status: 403, message: 'Alamat akses tidak diizinkan. Tambahkan ke GLOBALITI_ALLOWED_HOSTS atau atur GLOBALITI_API_TOKEN' }
   }
   const origin = req.headers.origin
@@ -158,15 +168,54 @@ function normalizeChatBody(raw) {
     throw new HttpError(400, 'Permintaan tidak valid')
   }
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Permintaan tidak valid')
-  if (typeof body.model !== 'string' || !MODEL_PATTERN.test(body.model)) throw new HttpError(400, 'Model tidak valid')
+  if (
+    typeof body.model !== 'string' ||
+    !MODEL_PATTERN.test(body.model) ||
+    body.model.includes('..') ||
+    body.model.includes('//') ||
+    body.model.startsWith('/') ||
+    body.model.endsWith('/')
+  ) {
+    throw new HttpError(400, 'Model tidak valid')
+  }
   if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > MAX_MESSAGES) {
     throw new HttpError(400, 'Jumlah pesan tidak valid')
+  }
+  let totalChars = 0
+  for (const msg of body.messages) {
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+      throw new HttpError(400, 'Format pesan tidak valid')
+    }
+    if (typeof msg.content === 'string') {
+      if (msg.content.length > MAX_SINGLE_MESSAGE_CHARS) {
+        throw new HttpError(413, 'Pesan terlalu panjang untuk diproses asisten AI')
+      }
+      totalChars += msg.content.length
+    } else if (msg.content !== null && msg.content !== undefined) {
+      throw new HttpError(400, 'Isi pesan tidak valid')
+    }
+  }
+  if (totalChars > MAX_TOTAL_MESSAGE_CHARS) {
+    throw new HttpError(413, 'Total panjang percakapan melebihi batas maksimum asisten AI')
   }
   for (const key of ['max_tokens', 'max_completion_tokens']) {
     if (key in body) body[key] = Math.min(Math.max(1, Math.floor(Number(body[key])) || 1), MAX_COMPLETION_TOKENS)
   }
   if (!('max_tokens' in body) && !('max_completion_tokens' in body)) body.max_tokens = MAX_COMPLETION_TOKENS
   return JSON.stringify(body)
+}
+
+function sanitizeUpstreamError(status, errJson) {
+  const rawMsg = String(errJson?.error?.message || '').toLowerCase()
+  const rawParam = String(errJson?.error?.param || '').toLowerCase()
+  if (rawMsg.includes('tool calling') || rawParam === 'tool calling') {
+    return 'Model tidak mendukung tool calling'
+  }
+  if (status === 413) return 'Permintaan terlalu besar untuk diproses asisten AI'
+  if (status === 429) return 'Batas permintaan asisten AI tercapai, silakan coba lagi sebentar'
+  if (status === 401 || status === 403) return 'Kunci API Groq tidak valid atau tidak memiliki akses'
+  if (status >= 500) return 'Layanan Groq sedang tidak tersedia'
+  return 'Permintaan asisten AI tidak dapat diproses'
 }
 
 async function handleRequest(req, res, pathname) {
@@ -176,19 +225,30 @@ async function handleRequest(req, res, pathname) {
     return true
   }
 
+  if (pathname === '/api/groq-key' && req.method === 'DELETE') {
+    clearKey()
+    sendJson(res, 200, { ok: true, configured: false, masked: '' })
+    return true
+  }
+
   if (pathname === '/api/groq-key' && req.method === 'POST') {
-    let payload = {}
+    const raw = (await readBody(req)) || ''
+    if (raw.trim() && !String(req.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+      throw new HttpError(415, 'Content-Type harus application/json')
+    }
+    let payload
     try {
-      payload = JSON.parse((await readBody(req)) || '{}')
+      payload = JSON.parse(raw || '{}')
     } catch (error) {
       if (error instanceof HttpError) throw error
       throw new HttpError(400, 'Permintaan tidak valid')
     }
-    const key = String(payload.key || '').trim()
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new HttpError(400, 'Permintaan tidak valid')
+    }
+    const key = typeof payload.key === 'string' ? payload.key.trim() : ''
     if (!key) {
-      clearKey()
-      sendJson(res, 200, { ok: true, configured: false, masked: '' })
-      return true
+      throw new HttpError(400, 'Kunci API Groq wajib diisi. Gunakan DELETE /api/groq-key untuk menghapus kunci.')
     }
     if (!KEY_PATTERN.test(key)) {
       throw new HttpError(400, 'Format kunci Groq tidak valid (harus diawali gsk_)')
@@ -201,7 +261,11 @@ async function handleRequest(req, res, pathname) {
   if (pathname === '/api/groq/chat' && req.method === 'POST') {
     const key = readKey()
     if (!key) throw new HttpError(401, 'Kunci API Groq belum diatur di Pengaturan')
-    const body = normalizeChatBody(await readBody(req))
+    const raw = await readBody(req)
+    if (raw && raw.trim() && !String(req.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+      throw new HttpError(415, 'Content-Type harus application/json')
+    }
+    const body = normalizeChatBody(raw)
     const abort = new AbortController()
     res.on('close', () => abort.abort())
     let upstream
@@ -214,6 +278,12 @@ async function handleRequest(req, res, pathname) {
       })
     } catch {
       throw new HttpError(502, 'Gagal menghubungi Groq')
+    }
+    if (!upstream.ok) {
+      const errJson = await upstream.json().catch(() => null)
+      const message = sanitizeUpstreamError(upstream.status, errJson)
+      sendJson(res, upstream.status, { ok: false, error: { message } })
+      return true
     }
     // Alirkan jawaban Groq apa adanya supaya streaming SSE di browser tetap jalan.
     res.writeHead(upstream.status, {
@@ -230,13 +300,23 @@ async function handleRequest(req, res, pathname) {
 
   if (pathname === '/api/groq/test' && req.method === 'POST') {
     let key = readKey()
-    try {
-      const payload = JSON.parse((await readBody(req)) || '{}')
-      const candidate = String(payload.key || '').trim()
+    const raw = await readBody(req)
+    if (raw && raw.trim()) {
+      if (!String(req.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+        throw new HttpError(415, 'Content-Type harus application/json')
+      }
+      let payload
+      try {
+        payload = JSON.parse(raw)
+      } catch (error) {
+        if (error instanceof HttpError) throw error
+        throw new HttpError(400, 'Permintaan tidak valid')
+      }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new HttpError(400, 'Permintaan tidak valid')
+      }
+      const candidate = typeof payload.key === 'string' ? payload.key.trim() : ''
       if (candidate) key = candidate
-    } catch (error) {
-      if (error instanceof HttpError) throw error
-      // badan tidak valid, pakai kunci yang tersimpan
     }
     if (!key) throw new HttpError(400, 'Masukkan kunci API terlebih dahulu.')
     let lastErr = ''
@@ -252,8 +332,8 @@ async function handleRequest(req, res, pathname) {
           sendJson(res, 200, { ok: true, model })
           return true
         }
-        const body = await upstream.json().catch(() => null)
-        lastErr = body?.error?.message || `HTTP ${upstream.status}`
+        const errJson = await upstream.json().catch(() => null)
+        lastErr = sanitizeUpstreamError(upstream.status, errJson)
       } catch (error) {
         lastErr = error instanceof Error && error.name === 'TimeoutError' ? 'Groq tidak merespons' : 'Koneksi jaringan gagal'
       }
@@ -277,9 +357,9 @@ export async function handleGroqApi(req, res, pathname) {
     }
     return await handleRequest(req, res, pathname)
   } catch (error) {
-    console.error('[Groq API Error]', error)
     const status = error instanceof HttpError ? error.status : 500
-    const message = (error instanceof HttpError ? error.message : null) || error?.message || 'Terjadi kesalahan pada server'
+    if (status >= 500) console.error('[Groq API Error]', error)
+    const message = error instanceof HttpError ? error.message : 'Terjadi kesalahan pada server'
     if (res.headersSent) {
       res.end()
     } else {

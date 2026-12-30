@@ -4,14 +4,13 @@ test('formal financial report preview displays authentic SAK EMKM statements and
   await page.goto('http://127.0.0.1:4173')
   await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
 
-  // Verify buttons in finance header
-  const cetakBtn = page.getByRole('button', { name: 'Cetak Laporan', exact: true })
-  const pratinjauBtn = page.getByRole('button', { name: 'Pratinjau Dokumen', exact: true })
+  // Verify print/preview button in finance header (no duplicate Pratinjau Dokumen button)
+  const cetakBtn = page.getByRole('button', { name: 'Cetak Laporan Keuangan', exact: true })
   await expect(cetakBtn).toBeVisible()
-  await expect(pratinjauBtn).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Pratinjau Dokumen', exact: true })).toHaveCount(0)
 
   // Open Preview Modal
-  await pratinjauBtn.click()
+  await cetakBtn.click()
   const modal = page.getByRole('dialog', { name: 'Pratinjau Dokumen Laporan Keuangan' })
   await expect(modal).toBeVisible()
 

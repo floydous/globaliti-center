@@ -99,7 +99,7 @@
 
 .catalog-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius);
   background: var(--gc-surface);
@@ -196,6 +196,8 @@
   background: var(--gc-surface);
   color: var(--gc-text);
   font-size: var(--gc-fs-small);
+  line-height: normal;
+  vertical-align: middle;
 }
 
 .segmented {
@@ -323,6 +325,8 @@
 
 .catalog-box-card {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: flex-start;
   gap: 14px;
   padding: 12px;
@@ -480,27 +484,6 @@
   color: var(--gc-text);
   font-size: var(--gc-fs-body);
   font-weight: 500;
-}
-
-/* Stock state: plain when fine, tinted only when it needs attention */
-.box-stock-pill {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border: 1px solid transparent;
-  border-radius: var(--gc-radius-xs);
-  color: var(--gc-faint);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.box-stock-pill.low {
-  border-color: #fde68a;
-  background: var(--gc-warning-soft);
-  color: var(--gc-warning);
 }
 
 /* ===== Card actions ===== */
@@ -704,6 +687,7 @@
   background: var(--gc-surface);
   color: var(--gc-text);
   font-size: var(--gc-fs-small);
+  line-height: normal;
 }
 
 .field select:focus {
@@ -758,7 +742,7 @@
   grid-column: 1 / -1;
   display: grid;
   align-items: end;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -843,18 +827,7 @@
   text-align: center;
 }
 
-/* A figure that needs attention is amber, so it reads before the calm blue ones */
-.catalog-stat.attention strong,
-.catalog-box-stock.low .box-stock-amount strong {
-  color: var(--gc-warning);
-}
-
 .catalog-table td.price {
   color: var(--gc-signature);
-  font-weight: 500;
-}
-
-.catalog-table tr.low td.stock {
-  color: var(--gc-warning);
   font-weight: 500;
 }

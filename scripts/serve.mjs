@@ -3,8 +3,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
-import { handleGroqApi } from './groq-key-store.mjs'
-import { handleSqliteApi, performDailyBackup } from './sqlite-store.mjs'
+import { handleGroqApi, authorize } from './groq-key-store.mjs'
+import { handleSqliteApi, performDailyBackup, getStoreRev, closeAllSseStreams } from './sqlite-store.mjs'
+import { detectTailscaleInfo, isLoopbackRequest } from './tailscale.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DIST_DIR = path.resolve(__dirname, '../dist')
@@ -26,6 +27,7 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
 }
 
 // Header keamanan untuk setiap jawaban. Aplikasi hanya memuat sumbernya sendiri dan
@@ -103,8 +105,70 @@ const send = (res, status, body, headers = {}) => {
   res.end(body)
 }
 
+let tailscaleServer = null
+let activeTailscaleIp = ''
+let activePort = PORT
+
+export function getNetworkStatus(req) {
+  const ts = detectTailscaleInfo()
+  const hostEnabled = Boolean(tailscaleServer && activeTailscaleIp)
+  const effectiveIp = activeTailscaleIp || ts.ip
+  return {
+    ok: true,
+    isLocalClient: req ? isLoopbackRequest(req) : true,
+    hostEnabled,
+    tailscaleInstalled: ts.installed,
+    tailscaleRunning: ts.running,
+    tailscaleIp: effectiveIp,
+    tailscaleIps: ts.ips,
+    magicDns: ts.magicDns,
+    port: activePort,
+    tailscaleUrl: effectiveIp ? `http://${effectiveIp}:${activePort}` : '',
+    magicDnsUrl: ts.magicDns ? `http://${ts.magicDns}:${activePort}` : '',
+  }
+}
+
 async function handle(req, res) {
   const urlPath = req.url?.split('?')[0] || '/'
+
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
+    res.setHeader(key, value)
+  }
+
+  if (urlPath === '/api/health' && req.method === 'GET') {
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    })
+    res.end(JSON.stringify({
+      ok: true,
+      app: 'globaliti-center',
+      rev: getStoreRev(),
+      isLocalClient: isLoopbackRequest(req),
+    }))
+    return
+  }
+
+  if (urlPath === '/api/network/status' && req.method === 'GET') {
+    const denied = authorize(req)
+    if (denied) {
+      res.writeHead(denied.status, {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      })
+      res.end(JSON.stringify({ ok: false, error: denied.message }))
+      return
+    }
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    })
+    res.end(JSON.stringify(getNetworkStatus(req)))
+    return
+  }
 
   if (await handleSqliteApi(req, res, urlPath)) return
   if (await handleGroqApi(req, res, urlPath)) return
@@ -158,6 +222,7 @@ async function handle(req, res) {
 }
 
 export function startServer(port = PORT, host = HOST) {
+  activePort = port
   const server = http.createServer((req, res) => {
     handle(req, res).catch(() => {
       if (res.headersSent) res.end()
@@ -168,12 +233,80 @@ export function startServer(port = PORT, host = HOST) {
   return new Promise((resolve, reject) => {
     server.on('error', reject)
     server.listen(port, host, () => {
+      const bound = server.address()
+      if (bound && typeof bound === 'object' && typeof bound.port === 'number') {
+        activePort = bound.port
+      }
       try {
         performDailyBackup()
       } catch {}
       resolve(server)
     })
   })
+}
+
+export async function startTailscaleListener(port = activePort) {
+  const ts = detectTailscaleInfo()
+  if (!ts.ip) {
+    return {
+      ok: false,
+      error: ts.installed
+        ? 'Tailscale terpasang tetapi belum terhubung. Aktifkan Tailscale terlebih dahulu.'
+        : 'Tailscale belum terdeteksi di komputer ini.',
+      status: getNetworkStatus(),
+    }
+  }
+  if (tailscaleServer && activeTailscaleIp === ts.ip && activePort === port) {
+    return { ok: true, ip: activeTailscaleIp, port, status: getNetworkStatus() }
+  }
+  await stopTailscaleListener()
+  activePort = port
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (res.headersSent) res.end()
+      else send(res, 500, 'Internal server error')
+    })
+  })
+  return new Promise((resolve) => {
+    server.on('error', (err) => {
+      tailscaleServer = null
+      activeTailscaleIp = ''
+      resolve({
+        ok: false,
+        error: `Gagal membuka akses Tailscale di ${ts.ip}:${port} (${err.code || err.message})`,
+        status: getNetworkStatus(),
+      })
+    })
+    server.listen(port, ts.ip, () => {
+      tailscaleServer = server
+      activeTailscaleIp = ts.ip
+      resolve({ ok: true, ip: ts.ip, port, status: getNetworkStatus() })
+    })
+  })
+}
+
+export function stopTailscaleListener() {
+  return new Promise((resolve) => {
+    if (!tailscaleServer) {
+      activeTailscaleIp = ''
+      resolve({ ok: true })
+      return
+    }
+    const srv = tailscaleServer
+    tailscaleServer = null
+    activeTailscaleIp = ''
+    try {
+      srv.close(() => resolve({ ok: true }))
+      srv.closeAllConnections?.()
+    } catch {
+      resolve({ ok: true })
+    }
+  })
+}
+
+export function stopAllListeners() {
+  closeAllSseStreams()
+  return stopTailscaleListener()
 }
 
 // Pemeriksaan berkala cadangan harian setiap jam (untuk server yang berjalan terus-menerus)

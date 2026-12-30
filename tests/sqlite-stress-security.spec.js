@@ -1,18 +1,35 @@
 import { test, expect } from '@playwright/test'
-import { getDb, getStoreData, saveStoreData, DEFAULT_PRODUCTS, DEFAULT_SALES, DEFAULT_EXPENSES } from '../scripts/sqlite-store.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+let tmpDir
+let getDb
+let getStoreData
+let saveStoreData
+let DEFAULT_PRODUCTS
+let DEFAULT_SALES
+let DEFAULT_EXPENSES
+
+test.beforeAll(async () => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'globaliti-stress-test-'))
+  process.env.GLOBALITI_DB_FILE = path.join(tmpDir, 'store.db')
+  const mod = await import(`../scripts/sqlite-store.mjs?t=${Date.now()}`)
+  getDb = mod.getDb
+  getStoreData = mod.getStoreData
+  saveStoreData = mod.saveStoreData
+  DEFAULT_PRODUCTS = mod.DEFAULT_PRODUCTS
+  DEFAULT_SALES = mod.DEFAULT_SALES
+  DEFAULT_EXPENSES = mod.DEFAULT_EXPENSES
+})
+
+test.afterAll(() => {
+  try {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  } catch {}
+})
 
 test.describe('SQLite Security Hardening & Edge Cases', () => {
-  let baselineStore = null
-
-  test.beforeAll(() => {
-    baselineStore = getStoreData()
-  })
-
-  test.afterAll(() => {
-    if (baselineStore) {
-      saveStoreData(baselineStore)
-    }
-  })
 
   test('rejects cross-site requests via Sec-Fetch-Site: cross-site', async ({ request }) => {
     const res = await request.get('http://127.0.0.1:4173/api/db/store', {
@@ -42,6 +59,20 @@ test.describe('SQLite Security Hardening & Edge Cases', () => {
       },
     })
     expect(res.status()).toBe(403)
+  })
+
+  test('returns 400 Bad Request on null, array, or primitive JSON payload for store and migrate', async ({ request }) => {
+    for (const endpoint of ['/api/db/store', '/api/db/migrate']) {
+      for (const badBody of ['null', '[]', '"text"', '42']) {
+        const res = await request.post(`http://127.0.0.1:4173${endpoint}`, {
+          headers: { 'content-type': 'application/json' },
+          data: Buffer.from(badBody),
+        })
+        expect(res.status(), `${endpoint} ${badBody}`).toBe(400)
+        const body = await res.json()
+        expect(body.ok).toBe(false)
+      }
+    }
   })
 
   test('returns 400 Bad Request on malformed JSON payload without crashing', async ({ request }) => {
@@ -86,7 +117,6 @@ test.describe('SQLite Security Hardening & Edge Cases', () => {
           name: "'; DROP TABLE sales; SELECT '1",
           price: 5000,
           stock: 10,
-          reorderPoint: 5,
           active: true,
         },
       ],
@@ -139,7 +169,6 @@ test.describe('SQLite Security Hardening & Edge Cases', () => {
           name: 'Boundary Test',
           price: -9999, // negative price
           stock: -50,   // negative stock
-          reorderPoint: 'invalid', // non-numeric
           active: true,
         },
       ],
@@ -148,10 +177,9 @@ test.describe('SQLite Security Hardening & Edge Cases', () => {
     })
 
     const db = getDb()
-    const row = db.prepare('SELECT price, stock, reorder_point FROM products WHERE id = ?').get('p-bounds')
+    const row = db.prepare('SELECT price, stock FROM products WHERE id = ?').get('p-bounds')
     expect(row.price).toBe(0) // clamped to >= 0
     expect(row.stock).toBe(0) // clamped to >= 0
-    expect(row.reorder_point).toBe(5) // fallback to default 5
 
     // Restore baseline
     saveStoreData({

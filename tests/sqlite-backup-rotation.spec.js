@@ -1,28 +1,36 @@
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import {
-  BACKUP_DIR,
-  DAY_NAMES,
-  getBackupSlotInfo,
-  performDailyBackup,
-  getBackupList,
-  getStoreData,
-  saveStoreData,
-} from '../scripts/sqlite-store.mjs'
 
 test.describe('SQLite 7-Day Rolling Backup Rotation', () => {
-  let baselineStore = null
+  let tmpDir
+  let BACKUP_DIR
+  let DAY_NAMES
+  let getBackupSlotInfo
+  let performDailyBackup
+  let getBackupList
+  let getStoreData
+  let saveStoreData
 
-  test.beforeAll(() => {
-    baselineStore = getStoreData()
+  test.beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'globaliti-backup-test-'))
+    process.env.GLOBALITI_DB_FILE = path.join(tmpDir, 'store.db')
+    const mod = await import(`../scripts/sqlite-store.mjs?t=${Date.now()}`)
+    BACKUP_DIR = mod.BACKUP_DIR
+    DAY_NAMES = mod.DAY_NAMES
+    getBackupSlotInfo = mod.getBackupSlotInfo
+    performDailyBackup = mod.performDailyBackup
+    getBackupList = mod.getBackupList
+    getStoreData = mod.getStoreData
+    saveStoreData = mod.saveStoreData
   })
 
   test.afterAll(() => {
-    if (baselineStore) {
-      saveStoreData(baselineStore)
-    }
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    } catch {}
   })
   test('calculates correct slot and proper filename for each day of week', () => {
     // 2026-11-16 is Monday -> Day 1
@@ -110,20 +118,42 @@ test.describe('SQLite 7-Day Rolling Backup Rotation', () => {
     expect(Array.isArray(list.slots)).toBe(true)
     expect(list.slots.length).toBe(7)
 
-    // 2. POST /api/db/backups/run triggers immediate backup
+    // 2. POST /api/db/backups/run triggers immediate backup without exposing filesystem path
     const runRes = await request.post('http://127.0.0.1:4173/api/db/backups/run')
     expect(runRes.status()).toBe(200)
     const runResult = await runRes.json()
     expect(runResult.ok).toBe(true)
     expect(runResult.slot).toBeGreaterThanOrEqual(1)
     expect(runResult.slot).toBeLessThanOrEqual(7)
+    expect(runResult).not.toHaveProperty('path')
 
-    // 3. GET /api/db/backups/1 downloads slot 1
-    const slot1Res = await request.get('http://127.0.0.1:4173/api/db/backups/1')
-    expect(slot1Res.status()).toBe(200)
-    expect(slot1Res.headers()['content-type']).toContain('application/x-sqlite3')
-    expect(slot1Res.headers()['content-disposition']).toContain('globaliti-backup-day-1-monday.sqlite')
-    const buffer = await slot1Res.body()
+    // 2b. POST /api/db/backups also omits path and rejects malformed/non-object JSON
+    const backupRes = await request.post('http://127.0.0.1:4173/api/db/backups')
+    expect(backupRes.status()).toBe(200)
+    const backupResult = await backupRes.json()
+    expect(backupResult.ok).toBe(true)
+    expect(backupResult).not.toHaveProperty('path')
+
+    for (const endpoint of ['/api/db/backups', '/api/db/backups/run']) {
+      const badJsonRes = await request.post(`http://127.0.0.1:4173${endpoint}`, {
+        headers: { 'content-type': 'application/json' },
+        data: Buffer.from('{'),
+      })
+      expect(badJsonRes.status(), endpoint).toBe(400)
+
+      const nullRes = await request.post(`http://127.0.0.1:4173${endpoint}`, {
+        headers: { 'content-type': 'application/json' },
+        data: Buffer.from('null'),
+      })
+      expect(nullRes.status(), endpoint).toBe(400)
+    }
+
+    // 3. GET /api/db/backups/:slot downloads today's backup slot
+    const slotRes = await request.get(`http://127.0.0.1:4173/api/db/backups/${runResult.slot}`)
+    expect(slotRes.status()).toBe(200)
+    expect(slotRes.headers()['content-type']).toContain('application/x-sqlite3')
+    expect(slotRes.headers()['content-disposition']).toContain(runResult.filename)
+    const buffer = await slotRes.body()
     expect(buffer.length).toBeGreaterThan(0)
     expect(buffer.subarray(0, 16).toString()).toContain('SQLite format 3')
 

@@ -46,6 +46,26 @@ test.describe('Server produksi lokal', () => {
     expect(JSON.parse(status.text).masked).not.toBe('gsk_..._key')
   })
 
+  test('endpoint kunci dan test menolak payload JSON null, array, atau primitif dengan 400', async () => {
+    for (const badBody of ['null', '[]', '"hello"', '123', '{broken']) {
+      const keyRes = await raw(4173, {
+        method: 'POST',
+        path: '/api/groq-key',
+        headers: { 'Content-Type': 'application/json' },
+        body: badBody,
+      })
+      expect(keyRes.status, `/api/groq-key ${badBody}`).toBe(400)
+
+      const testRes = await raw(4173, {
+        method: 'POST',
+        path: '/api/groq/test',
+        headers: { 'Content-Type': 'application/json' },
+        body: badBody,
+      })
+      expect(testRes.status, `/api/groq/test ${badBody}`).toBe(400)
+    }
+  })
+
   test('proxy chat menolak permintaan yang tidak wajar tanpa menjatuhkan server', async () => {
     const send = (body) => raw(4173, { method: 'POST', path: '/api/groq/chat', headers: { 'Content-Type': 'application/json' }, body })
     // Tanpa kunci tersimpan jawabannya 401; dengan kunci, bentuk yang tidak valid 400. Keduanya ditolak rapi.
@@ -74,8 +94,98 @@ test.describe('Server produksi lokal', () => {
       expect((await raw(port, { path: '/api/db/store', headers: { 'x-globaliti-token': 'salah' } })).status).toBe(401)
       const dbOk = await raw(port, { path: '/api/db/store', headers: { 'x-globaliti-token': 'token-uji-123' } })
       expect(dbOk.status).toBe(200)
+
+      // F-09: POST kosong ditolak 400 tanpa menghapus kunci; DELETE menghapus secara eksplisit
+      const setKey = await raw(port, {
+        method: 'POST',
+        path: '/api/groq-key',
+        headers: { 'x-globaliti-token': 'token-uji-123', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: 'gsk_isolated_test_key' }),
+      })
+      expect(setKey.status).toBe(200)
+
+      const emptyPost = await raw(port, {
+        method: 'POST',
+        path: '/api/groq-key',
+        headers: { 'x-globaliti-token': 'token-uji-123', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: '' }),
+      })
+      expect(emptyPost.status).toBe(400)
+      const stillSet = await raw(port, { path: '/api/groq-key', headers: { 'x-globaliti-token': 'token-uji-123' } })
+      expect(JSON.parse(stillSet.text).configured).toBe(true)
+
+      const plainPost = await raw(port, {
+        method: 'POST',
+        path: '/api/groq-key',
+        headers: { 'x-globaliti-token': 'token-uji-123', 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ key: 'gsk_plain_text_key' }),
+      })
+      expect(plainPost.status).toBe(415)
+
+      // F-A5: oversized chat message rejected cleanly before calling Groq
+      const hugeChat = await raw(port, {
+        method: 'POST',
+        path: '/api/groq/chat',
+        headers: { 'x-globaliti-token': 'token-uji-123', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'openai/gpt-oss-120b',
+          messages: [{ role: 'user', content: 'a'.repeat(40_000) }],
+        }),
+      })
+      expect(hugeChat.status).toBe(413)
+      expect(hugeChat.text).not.toContain('org_')
+
+      const delKey = await raw(port, {
+        method: 'DELETE',
+        path: '/api/groq-key',
+        headers: { 'x-globaliti-token': 'token-uji-123' },
+      })
+      expect(delKey.status).toBe(200)
+      expect(JSON.parse(delKey.text).configured).toBe(false)
     } finally {
       server.kill()
+    }
+  })
+
+  test('F-A5: error upstream Groq disanitasi tanpa membocorkan organization id atau detail TPM', async () => {
+    const { Readable } = await import('node:stream')
+    process.env.GLOBALITI_GROQ_KEY_FILE = 'test-results/groq-redact-test.txt'
+    const { writeKey, clearKey, handleGroqApi } = await import('../scripts/groq-key-store.mjs')
+    const origFetch = globalThis.fetch
+    writeKey('gsk_redact_test_key_12345')
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({
+        error: {
+          message: 'Request too large on TPM: Limit 8000, Requested 25076, organization `org_secret_999` service tier `on_demand`',
+        },
+      }),
+      { status: 413, headers: { 'Content-Type': 'application/json' } },
+    )
+    try {
+      const req = Readable.from([Buffer.from(JSON.stringify({
+        model: 'openai/gpt-oss-120b',
+        messages: [{ role: 'user', content: 'halo' }],
+      }))])
+      req.method = 'POST'
+      req.headers = { host: '127.0.0.1:4173', 'content-type': 'application/json' }
+      req.socket = { localAddress: '127.0.0.1' }
+      let status = 0
+      let body = ''
+      const res = {
+        headersSent: false,
+        on() {},
+        writeHead(s) { status = s; this.headersSent = true },
+        end(chunk) { if (chunk) body += chunk },
+      }
+      await handleGroqApi(req, res, '/api/groq/chat')
+      expect(status).toBe(413)
+      expect(body).not.toContain('org_secret_999')
+      expect(body).not.toContain('TPM')
+      expect(body).not.toContain('on_demand')
+      expect(JSON.parse(body).error.message).toBe('Permintaan terlalu besar untuk diproses asisten AI')
+    } finally {
+      globalThis.fetch = origFetch
+      clearKey()
     }
   })
 })

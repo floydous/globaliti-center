@@ -20,7 +20,6 @@ import {
   Plus,
   Power,
   Prohibit,
-  Receipt,
   Scan,
   SquaresFour,
   Table as TableIcon,
@@ -28,7 +27,6 @@ import {
   ShoppingCart,
   Trash,
   Wallet,
-  Warning,
   X,
 } from '@phosphor-icons/react'
 import type { Product, Sale, SaleItem } from './types'
@@ -43,10 +41,36 @@ import './globaliti-ai.css'
 import './globaliti-responsive.css'
 import './globaliti-settings.css'
 import FinanceView from './components/FinanceView'
+import PosNotesPanel from './components/PosNotesPanel'
 import AiView from './components/AiView'
 import FloatingAssistant from './components/FloatingAssistant'
 import SettingsView from './components/SettingsView'
-import { fetchServerStore, loadStore, migrateLocalStoreToServer, saveStore, type StoreData } from './lib/store'
+import {
+  apiAdjustProductStock,
+  apiCancelSaleItem,
+  apiClearAiMessages,
+  apiClearSampleData,
+  apiCreateExpense,
+  apiCreateProduct,
+  apiCreateSale,
+  apiDeleteExpense,
+  apiDeleteProduct,
+  apiReorderProducts,
+  apiResetAllStock,
+  apiResetFinance,
+  apiToggleProductActive,
+  apiUpdateMeta,
+  apiUpdateProduct,
+  apiUpsertAiMessages,
+  fetchServerStore,
+  loadStore,
+  migrateLocalStoreToServer,
+  normalizeStoreData,
+  saveStoreLocal,
+  STORE_KEY,
+  subscribeStoreEvents,
+  type StoreData,
+} from './lib/store'
 import { estimateCost } from './lib/hpp'
 import { fetchGroqKeyStatus } from './lib/groqKey'
 import { fileToProductImage, safeProductImage } from './lib/productImage'
@@ -73,45 +97,48 @@ const CATALOG_SORTS: { id: CatalogSort; label: string }[] = [
 ]
 
 type View = 'pos' | 'products' | 'finance' | 'settings'
-type ProductForm = Omit<Product, 'id' | 'active'>
+type ProductForm = Omit<Product, 'id' | 'active' | 'price' | 'stock'> & {
+  price: number | ''
+  stock: number | ''
+}
 
 const initialProducts: Product[] = [
-  { id: 'p1', barcode: '8990000000010', name: 'Matcha Cup', price: 8000, stock: 24, reorderPoint: 8, active: true, image: '/products/histeria-matcha.webp' },
-  { id: 'p2', barcode: '8990000000027', name: 'Vanilla Cone', price: 6000, stock: 18, reorderPoint: 8, active: true, image: '/products/vanilla.webp' },
-  { id: 'p3', barcode: '8990000000034', name: 'Cokelat Stick', price: 5000, stock: 32, reorderPoint: 10, active: true, image: '/products/chocolate.webp' },
-  { id: 'p4', barcode: '8990000000041', name: 'Strawberry Cup', price: 8000, stock: 11, reorderPoint: 8, active: true, image: '/products/strawberry-sundae.webp' },
-  { id: 'p5', barcode: '8990000000058', name: 'Aice Chocolate Sundae', price: 8000, stock: 20, reorderPoint: 8, active: true, image: '/products/chocolate-sundae.webp' },
-  { id: 'p6', barcode: '8990000000065', name: 'Aice Choco Meets Oats', price: 5000, stock: 25, reorderPoint: 8, active: true, image: '/products/choco-meets-oats.webp' },
-  { id: 'p7', barcode: '8990000000072', name: 'Aice Coffee Crispy', price: 5000, stock: 22, reorderPoint: 8, active: true, image: '/products/cofee-crispy.webp' },
-  { id: 'p8', barcode: '8990000000089', name: 'Aice Coklat 2 Colors', price: 3000, stock: 30, reorderPoint: 10, active: true, image: '/products/coklat-2-colors.webp' },
-  { id: 'p9', barcode: '8990000000096', name: 'Aice Durian Asli', price: 10000, stock: 15, reorderPoint: 6, active: true, image: '/products/durian.webp' },
-  { id: 'p10', barcode: '8990000000102', name: 'Aice Durian Cup', price: 12000, stock: 12, reorderPoint: 5, active: true, image: '/products/durian-cupp.webp' },
-  { id: 'p11', barcode: '8990000000119', name: 'Aice Fruizzy', price: 4000, stock: 28, reorderPoint: 8, active: true, image: '/products/fruizzy.webp' },
-  { id: 'p12', barcode: '8990000000126', name: 'Aice Histeria Vanilla', price: 8000, stock: 18, reorderPoint: 6, active: true, image: '/products/histeria.webp' },
-  { id: 'p13', barcode: '8990000000133', name: 'Aice Klepon', price: 4000, stock: 24, reorderPoint: 8, active: true, image: '/products/klepon.webp' },
-  { id: 'p14', barcode: '8990000000140', name: 'Aice Mango Stick', price: 4000, stock: 25, reorderPoint: 8, active: true, image: '/products/mango.webp' },
-  { id: 'p15', barcode: '8990000000157', name: 'Aice Mango Hi-C', price: 4000, stock: 20, reorderPoint: 8, active: true, image: '/products/mango-hi-c-tanpa-fifa.webp' },
-  { id: 'p16', barcode: '8990000000164', name: 'Aice Mango Slush Low Fat', price: 8000, stock: 16, reorderPoint: 6, active: true, image: '/products/mango-slush.webp' },
-  { id: 'p17', barcode: '8990000000171', name: 'Aice Milk Melon', price: 4000, stock: 26, reorderPoint: 8, active: true, image: '/products/milk-melon-2.webp' },
-  { id: 'p18', barcode: '8990000000188', name: 'Aice Milk Tea Boba', price: 6000, stock: 20, reorderPoint: 8, active: true, image: '/products/milktea-boba.webp' },
-  { id: 'p19', barcode: '8990000000195', name: 'Aice Mochi Milk Tea', price: 4500, stock: 30, reorderPoint: 10, active: true, image: '/products/mochi-milk-tea.webp' },
-  { id: 'p20', barcode: '8990000000201', name: 'Aice Nanas Stick', price: 3000, stock: 35, reorderPoint: 10, active: true, image: '/products/nanas.webp' },
-  { id: 'p21', barcode: '8990000000218', name: 'Aice Sweet Peach', price: 4000, stock: 22, reorderPoint: 8, active: true, image: '/products/peach.webp' },
-  { id: 'p22', barcode: '8990000000225', name: 'Aice Semangka', price: 3000, stock: 40, reorderPoint: 12, active: true, image: '/products/semangka-kemasan.webp' },
-  { id: 'p23', barcode: '8990000000232', name: 'Aice Sesame Choco Crispy', price: 5000, stock: 18, reorderPoint: 6, active: true, image: '/products/sesame-choco-crispy.webp' },
-  { id: 'p24', barcode: '8990000000249', name: 'Aice Shine Muscat', price: 4000, stock: 25, reorderPoint: 8, active: true, image: '/products/shine-muscat.png' },
-  { id: 'p25', barcode: '8990000000256', name: 'Aice Jagung Sweet Corn', price: 4000, stock: 35, reorderPoint: 10, active: true, image: '/products/sweetcorn.webp' },
-  { id: 'p26', barcode: '8990000000263', name: 'Aice Taro Crispy', price: 5000, stock: 20, reorderPoint: 8, active: true, image: '/products/taro-crispy-3.webp' },
-  { id: 'p27', barcode: '8990000000270', name: 'Aice Vanilla Chocolate Cup', price: 7000, stock: 18, reorderPoint: 6, active: true, image: '/products/vanilla-chocolate-cup.webp' },
-  { id: 'p28', barcode: '8990000000287', name: 'Aice Crispy Balls', price: 6000, stock: 24, reorderPoint: 8, active: true, image: '/products/aice-crispy-balls.webp' },
-  { id: 'p29', barcode: '8990000000294', name: 'Aice Durian Crispy', price: 10000, stock: 15, reorderPoint: 6, active: true, image: '/products/aice-durian.webp' },
-  { id: 'p30', barcode: '8990000000300', name: 'Aice Jeruk Stick', price: 3000, stock: 30, reorderPoint: 10, active: true, image: '/products/aice-jeruk.webp' },
-  { id: 'p31', barcode: '8990000000317', name: 'Aice Miki-Miki', price: 3000, stock: 35, reorderPoint: 10, active: true, image: '/products/aice-miki-miki.webp' },
-  { id: 'p32', barcode: '8990000000324', name: 'Aice Susu Segar Milk', price: 3000, stock: 28, reorderPoint: 10, active: true, image: '/products/aice-milk.webp' },
-  { id: 'p33', barcode: '8990000000331', name: 'Aice Mung Bean (Kacang Hijau)', price: 4000, stock: 25, reorderPoint: 8, active: true, image: '/products/aice-moong-bean.webp' },
-  { id: 'p34', barcode: '8990000000348', name: 'Aice Banana Crispy', price: 5000, stock: 22, reorderPoint: 8, active: true, image: '/products/banana.webp' },
-  { id: 'p35', barcode: '8990000000355', name: 'Aice Blueberry Cookies', price: 5000, stock: 20, reorderPoint: 8, active: true, image: '/products/blueberry-cookies.webp' },
-  { id: 'p36', barcode: '8990000000362', name: 'Aice Choco Crispy Stick', price: 5000, stock: 25, reorderPoint: 8, active: true, image: '/products/choco-crispy.webp' },
+  { id: 'p1', barcode: '8990000000010', name: 'Matcha Cup', price: 8000, stock: 24, active: true, image: '/products/histeria-matcha.webp' },
+  { id: 'p2', barcode: '8990000000027', name: 'Vanilla Cone', price: 6000, stock: 18, active: true, image: '/products/vanilla.webp' },
+  { id: 'p3', barcode: '8990000000034', name: 'Cokelat Stick', price: 5000, stock: 32, active: true, image: '/products/chocolate.webp' },
+  { id: 'p4', barcode: '8990000000041', name: 'Strawberry Cup', price: 8000, stock: 11, active: true, image: '/products/strawberry-sundae.webp' },
+  { id: 'p5', barcode: '8990000000058', name: 'Aice Chocolate Sundae', price: 8000, stock: 20, active: true, image: '/products/chocolate-sundae.webp' },
+  { id: 'p6', barcode: '8990000000065', name: 'Aice Choco Meets Oats', price: 5000, stock: 25, active: true, image: '/products/choco-meets-oats.webp' },
+  { id: 'p7', barcode: '8990000000072', name: 'Aice Coffee Crispy', price: 5000, stock: 22, active: true, image: '/products/cofee-crispy.webp' },
+  { id: 'p8', barcode: '8990000000089', name: 'Aice Coklat 2 Colors', price: 3000, stock: 30, active: true, image: '/products/coklat-2-colors.webp' },
+  { id: 'p9', barcode: '8990000000096', name: 'Aice Durian Asli', price: 10000, stock: 15, active: true, image: '/products/durian.webp' },
+  { id: 'p10', barcode: '8990000000102', name: 'Aice Durian Cup', price: 12000, stock: 12, active: true, image: '/products/durian-cupp.webp' },
+  { id: 'p11', barcode: '8990000000119', name: 'Aice Fruizzy', price: 4000, stock: 28, active: true, image: '/products/fruizzy.webp' },
+  { id: 'p12', barcode: '8990000000126', name: 'Aice Histeria Vanilla', price: 8000, stock: 18, active: true, image: '/products/histeria.webp' },
+  { id: 'p13', barcode: '8990000000133', name: 'Aice Klepon', price: 4000, stock: 24, active: true, image: '/products/klepon.webp' },
+  { id: 'p14', barcode: '8990000000140', name: 'Aice Mango Stick', price: 4000, stock: 25, active: true, image: '/products/mango.webp' },
+  { id: 'p15', barcode: '8990000000157', name: 'Aice Mango Hi-C', price: 4000, stock: 20, active: true, image: '/products/mango-hi-c-tanpa-fifa.webp' },
+  { id: 'p16', barcode: '8990000000164', name: 'Aice Mango Slush Low Fat', price: 8000, stock: 16, active: true, image: '/products/mango-slush.webp' },
+  { id: 'p17', barcode: '8990000000171', name: 'Aice Milk Melon', price: 4000, stock: 26, active: true, image: '/products/milk-melon-2.webp' },
+  { id: 'p18', barcode: '8990000000188', name: 'Aice Milk Tea Boba', price: 6000, stock: 20, active: true, image: '/products/milktea-boba.webp' },
+  { id: 'p19', barcode: '8990000000195', name: 'Aice Mochi Milk Tea', price: 4500, stock: 30, active: true, image: '/products/mochi-milk-tea.webp' },
+  { id: 'p20', barcode: '8990000000201', name: 'Aice Nanas Stick', price: 3000, stock: 35, active: true, image: '/products/nanas.webp' },
+  { id: 'p21', barcode: '8990000000218', name: 'Aice Sweet Peach', price: 4000, stock: 22, active: true, image: '/products/peach.webp' },
+  { id: 'p22', barcode: '8990000000225', name: 'Aice Semangka', price: 3000, stock: 40, active: true, image: '/products/semangka-kemasan.webp' },
+  { id: 'p23', barcode: '8990000000232', name: 'Aice Sesame Choco Crispy', price: 5000, stock: 18, active: true, image: '/products/sesame-choco-crispy.webp' },
+  { id: 'p24', barcode: '8990000000249', name: 'Aice Shine Muscat', price: 4000, stock: 25, active: true, image: '/products/shine-muscat.png' },
+  { id: 'p25', barcode: '8990000000256', name: 'Aice Jagung Sweet Corn', price: 4000, stock: 35, active: true, image: '/products/sweetcorn.webp' },
+  { id: 'p26', barcode: '8990000000263', name: 'Aice Taro Crispy', price: 5000, stock: 20, active: true, image: '/products/taro-crispy-3.webp' },
+  { id: 'p27', barcode: '8990000000270', name: 'Aice Vanilla Chocolate Cup', price: 7000, stock: 18, active: true, image: '/products/vanilla-chocolate-cup.webp' },
+  { id: 'p28', barcode: '8990000000287', name: 'Aice Crispy Balls', price: 6000, stock: 24, active: true, image: '/products/aice-crispy-balls.webp' },
+  { id: 'p29', barcode: '8990000000294', name: 'Aice Durian Crispy', price: 10000, stock: 15, active: true, image: '/products/aice-durian.webp' },
+  { id: 'p30', barcode: '8990000000300', name: 'Aice Jeruk Stick', price: 3000, stock: 30, active: true, image: '/products/aice-jeruk.webp' },
+  { id: 'p31', barcode: '8990000000317', name: 'Aice Miki-Miki', price: 3000, stock: 35, active: true, image: '/products/aice-miki-miki.webp' },
+  { id: 'p32', barcode: '8990000000324', name: 'Aice Susu Segar Milk', price: 3000, stock: 28, active: true, image: '/products/aice-milk.webp' },
+  { id: 'p33', barcode: '8990000000331', name: 'Aice Mung Bean (Kacang Hijau)', price: 4000, stock: 25, active: true, image: '/products/aice-moong-bean.webp' },
+  { id: 'p34', barcode: '8990000000348', name: 'Aice Banana Crispy', price: 5000, stock: 22, active: true, image: '/products/banana.webp' },
+  { id: 'p35', barcode: '8990000000355', name: 'Aice Blueberry Cookies', price: 5000, stock: 20, active: true, image: '/products/blueberry-cookies.webp' },
+  { id: 'p36', barcode: '8990000000362', name: 'Aice Choco Crispy Stick', price: 5000, stock: 25, active: true, image: '/products/choco-crispy.webp' },
 ]
 
 const initialSales: Sale[] = []
@@ -219,8 +246,6 @@ function GlobalitiApp() {
   const [barcodeInput, setBarcodeInput] = useState('')
   const barcodeInputRef = useRef<HTMLInputElement | null>(null)
   const productSearchRef = useRef<HTMLInputElement | null>(null)
-  // Menyimpan completeSale terbaru supaya handler keyboard tidak perlu didaftarkan ulang tiap render
-  const completeSaleRef = useRef<() => boolean>(() => false)
   const [confirmingPayment, setConfirmingPayment] = useState(false)
   const [productQuery, setProductQuery] = useState('')
   const [catalogQuery, setCatalogQuery] = useState('')
@@ -264,7 +289,6 @@ function GlobalitiApp() {
     name: '',
     price: 5000,
     stock: 10,
-    reorderPoint: 5,
   })
   const [stockProduct, setStockProduct] = useState<Product | null>(null)
   const [stockDelta, setStockDelta] = useState(0)
@@ -337,46 +361,166 @@ function GlobalitiApp() {
 
   const localDataRef = useRef({ products, sales, expenses, aiMessages, paymentHotkeys, profile, deletedProductIds })
   localDataRef.current = { products, sales, expenses, aiMessages, paymentHotkeys, profile, deletedProductIds }
+  const batchIdCounterRef = useRef(0)
+  const isWebDriver = typeof navigator !== 'undefined' && Boolean(navigator.webdriver)
+  const serverRevRef = useRef(0)
+  const serverOnlineRef = useRef(false)
+  const refreshTimerRef = useRef<number | null>(null)
+  const skipNextLocalSaveRef = useRef(false)
+  const completingSaleRef = useRef(false)
+  const [syncDisconnected, setSyncDisconnected] = useState(false)
+  const [isRemoteClient, setIsRemoteClient] = useState(false)
+  const [serverHydrated, setServerHydrated] = useState(() => isWebDriver)
+
+  const applyServerSnapshot = (data: Partial<StoreData>, rev?: number) => {
+    if (typeof rev === 'number' && rev > 0) {
+      serverRevRef.current = Math.max(serverRevRef.current, rev)
+    }
+    if (data.products) setProducts(data.products)
+    if (data.sales) setSales(data.sales)
+    if (data.expenses) setExpenses(data.expenses)
+    if (data.profile) setProfile(data.profile)
+    if (data.paymentHotkeys) setPaymentHotkeys(data.paymentHotkeys)
+    if (data.deletedProductIds) setDeletedProductIds(data.deletedProductIds)
+    if (data.aiMessages) {
+      setAiMessages((current) => {
+        const localStreaming = current.filter((m) => m.streaming)
+        if (localStreaming.length === 0) return data.aiMessages!
+        const merged = [...data.aiMessages!]
+        const ids = new Set(merged.map((m) => m.id))
+        for (const msg of localStreaming) {
+          if (!ids.has(msg.id)) merged.push(msg)
+        }
+        return merged
+      })
+    }
+  }
+
+  const refreshFromServer = async () => {
+    if (isWebDriver || !serverOnlineRef.current) return
+    const res = await fetchServerStore()
+    if (!res.ok) return
+    if (typeof res.rev === 'number' && res.rev < serverRevRef.current) return
+    if (typeof res.rev === 'number') {
+      serverRevRef.current = Math.max(serverRevRef.current, res.rev)
+    }
+    if (res.data) {
+      applyServerSnapshot(res.data, res.rev)
+    }
+  }
+
+  const noteRev = (rev?: number) => {
+    if (typeof rev !== 'number' || rev <= serverRevRef.current) return
+    if (rev === serverRevRef.current + 1) {
+      serverRevRef.current = rev
+      return
+    }
+    // Ada perubahan dari komputer lain di antara rev sebelumnya dan rev ini:
+    // jangan lompati rev agar Nota/stok/beban dari komputer lain ikut ditarik.
+    void refreshFromServer()
+  }
 
   useEffect(() => {
-    if (storageBlocked) return
-    if (typeof navigator !== 'undefined' && navigator.webdriver) return
+    if (storageBlocked || isWebDriver) return
 
     fetchServerStore()
       .then((res) => {
         if (!res.ok) return
+        serverOnlineRef.current = true
+        if (typeof res.rev === 'number') serverRevRef.current = res.rev
+        window.electronAPI?.network?.getConfig().then((cfg) => {
+          if (cfg?.config?.mode === 'client') setIsRemoteClient(true)
+        }).catch(() => {})
         const hasRealLocalData = Boolean(
           (restored.data.sales && restored.data.sales.some((s) => !s.sample)) ||
           (restored.data.expenses && restored.data.expenses.some((e) => !e.sample)) ||
           (restored.data.deletedProductIds && restored.data.deletedProductIds.length > 0)
         )
         if (res.empty || (res.isDefaultSeed && hasRealLocalData)) {
-          migrateLocalStoreToServer(localDataRef.current).catch(() => {})
+          migrateLocalStoreToServer(localDataRef.current)
+            .then((mig) => {
+              if (mig.rev) serverRevRef.current = Math.max(serverRevRef.current, mig.rev)
+            })
+            .catch(() => {})
           return
         }
         if (res.data) {
-          // Pulihkan seluruh data dari database SQLite server sebagai sumber kebenaran utama
-          if (res.data.products && res.data.products.length > 0) setProducts(res.data.products)
-          if (res.data.sales) setSales(res.data.sales)
-          if (res.data.expenses) setExpenses(res.data.expenses)
-          if (res.data.profile) setProfile(res.data.profile)
-          if (res.data.paymentHotkeys) setPaymentHotkeys(res.data.paymentHotkeys)
-          if (res.data.deletedProductIds) setDeletedProductIds(res.data.deletedProductIds)
-          if (res.data.aiMessages && res.data.aiMessages.length > 0) setAiMessages(res.data.aiMessages)
+          applyServerSnapshot(res.data, res.rev)
         }
       })
       .catch(() => {})
-  }, [storageBlocked, restored.data])
+      .finally(() => {
+        setServerHydrated(true)
+      })
+  }, [storageBlocked, restored.data, isWebDriver])
+
+  // Langganan pembaruan real-time (SSE) agar perubahan dari komputer lain langsung tampil
+  useEffect(() => {
+    if (storageBlocked || isWebDriver || !serverHydrated || !serverOnlineRef.current) return
+    const unsubscribe = subscribeStoreEvents({
+      onReady: ({ rev }) => {
+        setSyncDisconnected(false)
+        if (rev > serverRevRef.current) {
+          refreshFromServer()
+        }
+      },
+      onChange: (payload) => {
+        if (payload.rev <= serverRevRef.current) return
+        if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current)
+        refreshTimerRef.current = window.setTimeout(() => {
+          refreshTimerRef.current = null
+          refreshFromServer()
+        }, 120)
+      },
+      onConnectionChange: (connected) => {
+        setSyncDisconnected(!connected)
+      },
+    })
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current)
+        refreshTimerRef.current = null
+      }
+      unsubscribe()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageBlocked, isWebDriver, serverHydrated])
 
   useEffect(() => {
-    if (storageBlocked) return
+    if (storageBlocked || !serverHydrated) return
+    if (skipNextLocalSaveRef.current) {
+      skipNextLocalSaveRef.current = false
+      return
+    }
     try {
-      saveStore({ products, sales, expenses, aiMessages, paymentHotkeys, profile, deletedProductIds })
+      // Cache lokal saja: perubahan ke server SQLite dikirim lewat endpoint atomik per aksi
+      saveStoreLocal({ products, sales, expenses, aiMessages, paymentHotkeys, profile, deletedProductIds })
       setStorageError('')
     } catch {
-      setStorageError('Penyimpanan gagal. Jangan tutup halaman. Ekspor cadangan sebelum melanjutkan.')
+      setStorageError('Penyimpanan lokal gagal. Ekspor cadangan sebelum melanjutkan.')
     }
-  }, [products, sales, expenses, aiMessages, paymentHotkeys, profile, deletedProductIds, storageBlocked])
+  }, [products, sales, expenses, aiMessages, paymentHotkeys, profile, deletedProductIds, storageBlocked, serverHydrated])
+
+  // Sinkronisasi lintas-tab berbasis event storage saat aplikasi berjalan di mode lokal (tanpa SSE server)
+  useEffect(() => {
+    if (storageBlocked) return
+    const handleStorage = (event: StorageEvent) => {
+      if (serverOnlineRef.current) return
+      if (event.key !== STORE_KEY || !event.newValue) return
+      try {
+        const parsed = JSON.parse(event.newValue)
+        if (parsed?.version !== 1 || !parsed?.data || typeof parsed.data !== 'object') return
+        const normalized = normalizeStoreData(parsed.data)
+        skipNextLocalSaveRef.current = true
+        applyServerSnapshot(normalized)
+      } catch {
+        // Abaikan payload storage rusak dari tab lain
+      }
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageBlocked])
 
   useEffect(() => {
     if (view !== 'pos') return
@@ -453,29 +597,32 @@ function GlobalitiApp() {
   // ikut terklik). Alurnya: Enter membuka konfirmasi, Enter lagi membayar, Enter lagi menutup struk.
   // Kolom teks tetap memakai Enter sendiri (input barcode menambah produk). Enter yang ditahan diabaikan
   // supaya tidak melewati konfirmasi dan struk.
-  useEffect(() => {
-    const onEnter = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
-      if (saleComplete) {
-        e.preventDefault()
-        setSaleComplete(null)
-        return
-      }
-      if (confirmingPayment) {
-        e.preventDefault()
-        confirmPayment()
-        return
-      }
-      if (view !== 'pos') return
-      const target = e.target as HTMLElement | null
-      if (target?.closest?.('input, textarea, [contenteditable="true"], .assistant-panel, #assistant-panel, .ai-page, .ai-floating, .ai-input-form, [role="dialog"]')) return
-      if (cart.length === 0) return
+  const onEnterRef = useRef<(e: KeyboardEvent) => void>(() => {})
+  onEnterRef.current = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
+    if (saleComplete) {
       e.preventDefault()
-      setConfirmingPayment(true)
+      setSaleComplete(null)
+      return
     }
+    if (confirmingPayment) {
+      e.preventDefault()
+      confirmPayment()
+      return
+    }
+    if (view !== 'pos') return
+    const target = e.target as HTMLElement | null
+    if (target?.closest?.('input, textarea, [contenteditable="true"], .assistant-panel, #assistant-panel, .ai-page, .ai-floating, .ai-input-form, [role="dialog"]')) return
+    if (cart.length === 0) return
+    e.preventDefault()
+    setConfirmingPayment(true)
+  }
+
+  useEffect(() => {
+    const onEnter = (e: KeyboardEvent) => onEnterRef.current(e)
     window.addEventListener('keydown', onEnter, true)
     return () => window.removeEventListener('keydown', onEnter, true)
-  })
+  }, [])
 
   useEffect(() => {
     if (!confirmingPayment) return
@@ -501,7 +648,6 @@ function GlobalitiApp() {
   const todaySales = sales.filter((sale) => sale.date === todayKey)
   const todaySalesTotal = todaySales.reduce((sum, sale) => sum + sale.total, 0)
   const hasSampleData = sales.some((sale) => sale.sample) || expenses.some((expense) => expense.sample)
-  const lowStockCount = useMemo(() => products.filter((product) => product.stock <= product.reorderPoint).length, [products])
   const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart])
   const cartTotal = useMemo(() => cart.reduce((sum, item) => sum + item.quantity * item.price, 0), [cart])
 
@@ -548,27 +694,35 @@ function GlobalitiApp() {
     })
   const productById = (id: string) => products.find((product) => product.id === id)
 
-  // Urutan daftar produk adalah urutan array `products`, jadi ikut tersimpan di penyimpanan lokal.
+  // Urutan daftar produk adalah urutan array `products`, jadi ikut tersimpan di penyimpanan lokal & server.
   const moveProduct = (id: string, to: 'first' | 'last' | 'earlier' | 'later' | { onto: string }) => {
-    setProducts((current) => {
-      const from = current.findIndex((product) => product.id === id)
-      if (from < 0) return current
-      let dest: number
-      if (to === 'first') dest = 0
-      else if (to === 'last') dest = current.length - 1
-      else if (typeof to === 'object') dest = current.findIndex((product) => product.id === to.onto)
-      else {
-        // Geser melewati produk aktif terdekat; produk nonaktif tidak tampil di kasir
-        const step = to === 'earlier' ? -1 : 1
-        dest = from + step
-        while (dest >= 0 && dest < current.length && !current[dest].active) dest += step
-      }
-      if (dest < 0 || dest >= current.length || dest === from) return current
-      const next = [...current]
-      const [item] = next.splice(from, 1)
-      next.splice(dest, 0, item)
-      return next
-    })
+    const current = localDataRef.current.products
+    const from = current.findIndex((product) => product.id === id)
+    if (from < 0) return
+    let dest: number
+    if (to === 'first') dest = 0
+    else if (to === 'last') dest = current.length - 1
+    else if (typeof to === 'object') dest = current.findIndex((product) => product.id === to.onto)
+    else {
+      // Geser melewati produk aktif terdekat; produk nonaktif tidak tampil di kasir
+      const step = to === 'earlier' ? -1 : 1
+      dest = from + step
+      while (dest >= 0 && dest < current.length && !current[dest].active) dest += step
+    }
+    if (dest < 0 || dest >= current.length || dest === from) return
+    const next = [...current]
+    const [item] = next.splice(from, 1)
+    next.splice(dest, 0, item)
+    setProducts(next)
+    if (serverOnlineRef.current) {
+      apiReorderProducts(next.map((p) => p.id)).then((res) => {
+        if (res.ok) noteRev(res.rev)
+        else {
+          notify(res.error || 'Gagal menyimpan urutan produk')
+          refreshFromServer()
+        }
+      })
+    }
   }
 
   // Browser tidak selalu menggulir daftar saat tile diseret ke tepinya, jadi digulir manual
@@ -660,23 +814,34 @@ function GlobalitiApp() {
   )
 
   // Nota lama menyimpan id produk, jadi riwayat penjualan tetap utuh; produknya tampil sebagai "Produk dihapus".
-  const deleteProduct = (product: Product) => {
-    setProducts((current) => current.filter((item) => item.id !== product.id))
-    setDeletedProductIds((current) => (current.includes(product.id) ? current : [...current, product.id]))
-    setCart((current) => current.filter((item) => item.productId !== product.id))
+  const deleteProduct = async (product: Product) => {
     setProductToDelete(null)
+    if (serverOnlineRef.current) {
+      const res = await apiDeleteProduct(product.id)
+      if (!res.ok) {
+        notify(res.error || 'Gagal menghapus produk')
+        await refreshFromServer()
+        return
+      }
+      noteRev(res.rev)
+      if (res.deletedProductIds) setDeletedProductIds(res.deletedProductIds)
+    } else {
+      setDeletedProductIds((current) => (current.includes(product.id) ? current : [...current, product.id]))
+    }
+    setProducts((current) => current.filter((item) => item.id !== product.id))
+    setCart((current) => current.filter((item) => item.productId !== product.id))
     notify(`${product.name} dihapus dari katalog`)
   }
 
   const openAddProduct = () => {
     setEditingProduct(null)
-    setProductForm({ barcode: '', name: '', price: 5000, stock: 10, reorderPoint: 5 })
+    setProductForm({ barcode: '', name: '', price: 5000, stock: 10 })
     setShowProductForm(true)
   }
 
   const openEditProduct = (product: Product) => {
     setEditingProduct(product)
-    setProductForm({ barcode: product.barcode, name: product.name, price: product.price, stock: product.stock, reorderPoint: product.reorderPoint, image: product.image, barcodeGenerated: product.barcodeGenerated })
+    setProductForm({ barcode: product.barcode, name: product.name, price: product.price, stock: product.stock, image: product.image, barcodeGenerated: product.barcodeGenerated })
     setShowProductForm(true)
   }
 
@@ -684,7 +849,7 @@ function GlobalitiApp() {
     const { name, value } = event.target
     setProductForm((current) => ({
       ...current,
-      [name]: ['price', 'stock', 'reorderPoint'].includes(name) ? Number(value) : value,
+      [name]: ['price', 'stock'].includes(name) ? (value === '' ? '' : Number(value)) : value,
       // Barcode yang diketik atau dipindai sendiri bukan barcode buatan aplikasi
       ...(name === 'barcode' ? { barcodeGenerated: undefined } : {}),
     }))
@@ -720,7 +885,7 @@ function GlobalitiApp() {
   const generateBarcode = () =>
     setProductForm((current) => ({ ...current, barcode: generateEan13(new Set(products.map((product) => product.barcode))), barcodeGenerated: true }))
 
-  const submitProduct = (event: FormEvent) => {
+  const submitProduct = async (event: FormEvent) => {
     event.preventDefault()
     const duplicate = products.some((product) => product.barcode === productForm.barcode && (!editingProduct || product.id !== editingProduct.id))
     if (duplicate) {
@@ -731,19 +896,76 @@ function GlobalitiApp() {
       notify('Nama produk dan barcode wajib diisi')
       return
     }
+    const form = event.currentTarget as HTMLFormElement
+    const rawPrice = (form.elements.namedItem('price') as HTMLInputElement | null)?.value ?? ''
+    const rawStock = (form.elements.namedItem('stock') as HTMLInputElement | null)?.value ?? ''
+    if (rawPrice.trim() === '') {
+      notify('Harga jual wajib diisi')
+      return
+    }
+    if (rawStock.trim() === '') {
+      notify('Stok awal wajib diisi')
+      return
+    }
+    const parsedPrice = Number(rawPrice)
+    const parsedStock = Number(rawStock)
+    if (!Number.isFinite(parsedPrice) || !Number.isInteger(parsedPrice) || parsedPrice < 0 || parsedPrice > 1_000_000_000) {
+      notify('Harga jual harus berupa angka bulat antara 0 dan 1.000.000.000')
+      return
+    }
+    if (!Number.isFinite(parsedStock) || !Number.isInteger(parsedStock) || parsedStock < 0 || parsedStock > 1_000_000_000) {
+      notify('Stok awal harus berupa angka bulat antara 0 dan 1.000.000.000')
+      return
+    }
+    const cleanName = productForm.name.trim()
+    const validatedForm = { ...productForm, name: cleanName, price: parsedPrice, stock: parsedStock }
     if (editingProduct) {
-      setProducts((current) => current.map((product) => product.id === editingProduct.id ? { ...product, ...productForm, name: productForm.name.trim() } : product))
+      if (serverOnlineRef.current) {
+        const res = await apiUpdateProduct(editingProduct.id, validatedForm)
+        if (!res.ok || !res.product) {
+          notify(res.error || 'Gagal memperbarui produk')
+          if (res.status === 409) await refreshFromServer()
+          return
+        }
+        noteRev(res.rev)
+        setProducts((current) => current.map((product) => product.id === editingProduct.id ? res.product! : product))
+      } else {
+        setProducts((current) => current.map((product) => product.id === editingProduct.id ? { ...product, ...validatedForm } : product))
+      }
       notify('Produk diperbarui')
     } else {
-      const newProduct: Product = { id: `p${Date.now()}`, ...productForm, name: productForm.name.trim(), active: true }
-      setProducts((current) => [newProduct, ...current])
+      if (serverOnlineRef.current) {
+        const res = await apiCreateProduct(validatedForm)
+        if (!res.ok || !res.product) {
+          notify(res.error || 'Gagal menambahkan produk')
+          if (res.status === 409) await refreshFromServer()
+          return
+        }
+        noteRev(res.rev)
+        setProducts((current) => [res.product!, ...current])
+      } else {
+        const newProduct: Product = { id: `p${Date.now()}`, ...validatedForm, active: true }
+        setProducts((current) => [newProduct, ...current])
+      }
       notify('Produk baru ditambahkan')
     }
     setShowProductForm(false)
   }
 
-  const toggleProduct = (product: Product) => {
-    setProducts((current) => current.map((item) => item.id === product.id ? { ...item, active: !item.active } : item))
+  const toggleProduct = async (product: Product) => {
+    const nextActive = !product.active
+    if (serverOnlineRef.current) {
+      const res = await apiToggleProductActive(product.id, nextActive)
+      if (!res.ok || !res.product) {
+        notify(res.error || 'Gagal mengubah status produk')
+        await refreshFromServer()
+        return
+      }
+      noteRev(res.rev)
+      setProducts((current) => current.map((item) => item.id === product.id ? res.product! : item))
+      return
+    }
+    setProducts((current) => current.map((item) => item.id === product.id ? { ...item, active: nextActive } : item))
   }
 
   const openStockAdjustment = (product: Product) => {
@@ -752,12 +974,25 @@ function GlobalitiApp() {
     setStockReason('Stok masuk')
   }
 
-  const submitStockAdjustment = (event: FormEvent) => {
+  const submitStockAdjustment = async (event: FormEvent) => {
     event.preventDefault()
     if (!stockProduct || stockDelta === 0) return
     const nextStock = stockProduct.stock + stockDelta
     if (nextStock < 0) {
       notify('Stok akhir tidak boleh negatif')
+      return
+    }
+    if (serverOnlineRef.current) {
+      const res = await apiAdjustProductStock(stockProduct.id, { delta: stockDelta })
+      if (!res.ok || !res.product) {
+        notify(res.error || 'Gagal memperbarui stok')
+        await refreshFromServer()
+        return
+      }
+      noteRev(res.rev)
+      setProducts((current) => current.map((product) => product.id === stockProduct.id ? res.product! : product))
+      notify(`Stok ${stockProduct.name} diperbarui menjadi ${res.product.stock}`)
+      setStockProduct(null)
       return
     }
     setProducts((current) => current.map((product) => product.id === stockProduct.id ? { ...product, stock: nextStock } : product))
@@ -809,25 +1044,134 @@ function GlobalitiApp() {
     setCart((currentCart) => currentCart.filter((item) => item.productId !== productId))
   }
 
-  const completeSale = (): boolean => {
-    if (cart.length === 0) return false
-    const now = new Date()
-    const sale: Sale = {
-      id: nextSaleId(sales),
-      date: localDateKey(now),
-      time: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-      items: cart.map((item) => ({ ...item, stockAfter: (productById(item.productId)?.stock ?? 0) - item.quantity })),
-      total: cartTotal,
-      payment: paymentMethod,
+  const completeSale = async (): Promise<boolean> => {
+    if (cart.length === 0 || completingSaleRef.current) return false
+    completingSaleRef.current = true
+    try {
+      const now = new Date()
+      const saleDate = localDateKey(now)
+      const saleTime = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+
+      if (serverOnlineRef.current) {
+        const res = await apiCreateSale({
+          items: cart,
+          payment: paymentMethod,
+          date: saleDate,
+          time: saleTime,
+        })
+        if (!res.ok || !res.sale) {
+          notify(res.error || 'Gagal menyimpan transaksi')
+          await refreshFromServer()
+          return false
+        }
+        noteRev(res.rev)
+        if (res.products && res.products.length > 0) {
+          const updatedMap = new Map(res.products.map((p) => [p.id, p]))
+          setProducts((currentProducts) => currentProducts.map((p) => updatedMap.get(p.id) ?? p))
+        }
+        setSales((currentSales) => (currentSales.some((s) => s.id === res.sale!.id) ? currentSales : [res.sale!, ...currentSales]))
+        setSaleComplete(res.sale)
+        setCart([])
+        return true
+      }
+
+      const executeLocalCheckout = (): boolean => {
+        let latestProducts = localDataRef.current.products
+        let latestSales = localDataRef.current.sales
+        let latestStore: Partial<StoreData> = {}
+        try {
+          latestStore = loadStore()
+          if (Array.isArray(latestStore.products) && latestStore.products.length > 0) {
+            latestProducts = latestStore.products
+          }
+          if (Array.isArray(latestStore.sales)) {
+            latestSales = latestStore.sales
+          }
+        } catch {
+          // Gunakan state memori jika localStorage belum terbaca
+        }
+
+        const mergedCart = new Map<string, { productId: string; quantity: number; price: number }>()
+        for (const item of cart) {
+          const existing = mergedCart.get(item.productId)
+          if (existing) existing.quantity += item.quantity
+          else mergedCart.set(item.productId, { productId: item.productId, quantity: item.quantity, price: item.price })
+        }
+
+        const productMap = new Map(latestProducts.map((p) => [p.id, p]))
+        const itemsWithStock: SaleItem[] = []
+        let total = 0
+
+        for (const entry of mergedCart.values()) {
+          const prod = productMap.get(entry.productId)
+          if (!prod) {
+            skipNextLocalSaveRef.current = true
+            localDataRef.current = { ...localDataRef.current, products: latestProducts, sales: latestSales }
+            setProducts(latestProducts)
+            setSales(latestSales)
+            notify('Produk sudah dihapus atau tidak ditemukan')
+            return false
+          }
+          if (prod.stock < entry.quantity) {
+            skipNextLocalSaveRef.current = true
+            localDataRef.current = { ...localDataRef.current, products: latestProducts, sales: latestSales }
+            setProducts(latestProducts)
+            setSales(latestSales)
+            notify(`Stok ${prod.name} tidak mencukupi (tersisa ${prod.stock})`)
+            return false
+          }
+          const stockAfter = prod.stock - entry.quantity
+          itemsWithStock.push({
+            productId: prod.id,
+            quantity: entry.quantity,
+            price: entry.price,
+            stockAfter,
+          })
+          total += entry.price * entry.quantity
+        }
+
+        const sale: Sale = {
+          id: nextSaleId(latestSales),
+          date: saleDate,
+          time: saleTime,
+          items: itemsWithStock,
+          total,
+          payment: paymentMethod,
+        }
+        const nextProducts = latestProducts.map((product) => {
+          const entry = mergedCart.get(product.id)
+          return entry ? { ...product, stock: product.stock - entry.quantity } : product
+        })
+        const nextSales = [sale, ...latestSales]
+        const nextData: StoreData = {
+          products: nextProducts,
+          sales: nextSales,
+          expenses: Array.isArray(latestStore.expenses) ? latestStore.expenses : localDataRef.current.expenses,
+          aiMessages: Array.isArray(latestStore.aiMessages) ? latestStore.aiMessages : localDataRef.current.aiMessages,
+          paymentHotkeys: latestStore.paymentHotkeys ?? localDataRef.current.paymentHotkeys,
+          profile: latestStore.profile ?? localDataRef.current.profile,
+          deletedProductIds: Array.isArray(latestStore.deletedProductIds)
+            ? latestStore.deletedProductIds
+            : localDataRef.current.deletedProductIds,
+        }
+
+        saveStoreLocal(nextData)
+        skipNextLocalSaveRef.current = true
+        localDataRef.current = { ...localDataRef.current, ...nextData }
+        setProducts(nextProducts)
+        setSales(nextSales)
+        setSaleComplete(sale)
+        setCart([])
+        return true
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return await navigator.locks.request('globaliti_store_checkout', () => executeLocalCheckout())
+      }
+      return executeLocalCheckout()
+    } finally {
+      completingSaleRef.current = false
     }
-    setProducts((currentProducts) => currentProducts.map((product) => {
-      const item = cart.find((cartItem) => cartItem.productId === product.id)
-      return item ? { ...product, stock: product.stock - item.quantity } : product
-    }))
-    setSales((currentSales) => [sale, ...currentSales])
-    setSaleComplete(sale)
-    setCart([])
-    return true
   }
 
   const startNewSale = () => setSaleComplete(null)
@@ -838,113 +1182,244 @@ function GlobalitiApp() {
 
   const confirmPayment = () => {
     setConfirmingPayment(false)
-    completeSale()
+    void completeSale()
   }
 
-  useEffect(() => {
-    completeSaleRef.current = completeSale
-  })
+  const rejectAiAction = () => {
+    notify('Usulan asisten tidak valid dan tidak diterapkan')
+    return false
+  }
 
-  const rejectAiAction = () => notify('Usulan asisten tidak valid dan tidak diterapkan')
+  const nextUniqueId = (prefix: string) => {
+    batchIdCounterRef.current += 1
+    return `${prefix}${Date.now()}-${batchIdCounterRef.current}`
+  }
 
-  const handleAiAdjustStock = (productId: string, delta: number, reason: string) => {
+  const handleAiAdjustStock = (productId: string, delta: number, reason: string): boolean => {
     const amount = Number(delta)
-    if (!productById(productId) || !Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 100000) return rejectAiAction()
-    setProducts((current) =>
-      current.map((p) => (p.id === productId ? { ...p, stock: Math.max(0, p.stock + amount) } : p))
-    )
+    const currentProducts = localDataRef.current.products
+    if (!currentProducts.some((p) => p.id === productId) || !Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 100000) return rejectAiAction()
+    const nextProducts = currentProducts.map((p) => (p.id === productId ? { ...p, stock: Math.max(0, p.stock + amount) } : p))
+    localDataRef.current = { ...localDataRef.current, products: nextProducts }
+    setProducts(nextProducts)
+    if (serverOnlineRef.current) {
+      apiAdjustProductStock(productId, { delta: amount }).then((res) => {
+        if (res.ok && res.product) {
+          noteRev(res.rev)
+          setProducts((prev) => prev.map((p) => (p.id === productId ? res.product! : p)))
+        } else {
+          notify(res.error || 'Gagal menyinkronkan stok ke server')
+          refreshFromServer()
+        }
+      })
+    }
     notify(`Stok diperbarui (${String(reason).slice(0, 60)}): ${amount > 0 ? '+' : ''}${amount} unit`)
+    return true
   }
 
-  const handleAiRecordSale = (items: SaleItem[], payment: 'Tunai' | 'QRIS') => {
+  const handleAiRecordSale = (items: SaleItem[], payment: 'Tunai' | 'QRIS'): boolean => {
+    const currentProducts = localDataRef.current.products
+    const currentSales = localDataRef.current.sales
     const cleanItems = Array.isArray(items)
       ? items.map((item) => ({ productId: String(item.productId), quantity: Number(item.quantity), price: Number(item.price) }))
       : []
     const valid = cleanItems.length > 0 && cleanItems.every((item) =>
-      productById(item.productId) && Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 10000 && isAmount(item.price))
+      currentProducts.some((p) => p.id === item.productId) && Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 10000 && isAmount(item.price))
     if (!valid) return rejectAiAction()
     const method = payment === 'QRIS' ? 'QRIS' : 'Tunai'
     const total = cleanItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
     const now = new Date()
+    const saleDate = localDateKey(now)
+    const saleTime = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+
+    if (serverOnlineRef.current) {
+      apiCreateSale({ items: cleanItems, payment: method, date: saleDate, time: saleTime }).then((res) => {
+        if (!res.ok || !res.sale) {
+          notify(res.error || 'Gagal mencatat transaksi dari asisten AI')
+          refreshFromServer()
+          return
+        }
+        noteRev(res.rev)
+        if (res.products) {
+          const updatedMap = new Map(res.products.map((p) => [p.id, p]))
+          setProducts((prev) => prev.map((p) => updatedMap.get(p.id) ?? p))
+        }
+        setSales((prev) => (prev.some((s) => s.id === res.sale!.id) ? prev : [res.sale!, ...prev]))
+        notify(`Transaksi penjualan ${res.sale.id} berhasil dicatat (${method}, ${formatRupiah(res.sale.total)})`)
+      })
+      return true
+    }
+
+    const stockById = new Map(currentProducts.map((p) => [p.id, p.stock]))
+    const itemsWithStock = cleanItems.map((item) => {
+      const nextStock = Math.max(0, (stockById.get(item.productId) ?? 0) - item.quantity)
+      stockById.set(item.productId, nextStock)
+      return { ...item, stockAfter: nextStock }
+    })
     const sale: Sale = {
-      id: nextSaleId(sales),
-      date: localDateKey(now),
-      time: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-      items: cleanItems.map((item) => ({ ...item, stockAfter: Math.max(0, (productById(item.productId)?.stock ?? 0) - item.quantity) })),
+      id: nextSaleId(currentSales),
+      date: saleDate,
+      time: saleTime,
+      items: itemsWithStock,
       total,
       payment: method,
     }
-    setProducts((currentProducts) =>
-      currentProducts.map((product) => {
-        const item = cleanItems.find((cartItem) => cartItem.productId === product.id)
-        return item ? { ...product, stock: Math.max(0, product.stock - item.quantity) } : product
-      })
-    )
-    setSales((currentSales) => [sale, ...currentSales])
+    const nextProducts = currentProducts.map((product) => ({
+      ...product,
+      stock: stockById.get(product.id) ?? product.stock,
+    }))
+    const nextSales = [sale, ...currentSales]
+    localDataRef.current = { ...localDataRef.current, products: nextProducts, sales: nextSales }
+    setProducts(nextProducts)
+    setSales(nextSales)
     notify(`Transaksi penjualan ${sale.id} berhasil dicatat (${method}, ${formatRupiah(total)})`)
+    return true
   }
 
-  const handleAiRecordExpense = (description: string, amount: number) => {
+  const handleAiRecordExpense = (description: string, amount: number): boolean => {
     const label = String(description ?? '').trim().slice(0, 120)
     const value = Number(amount)
     if (!label || !isAmount(value) || value === 0) return rejectAiAction()
     const newExp: Expense = {
-      id: `exp-${Date.now()}`,
+      id: nextUniqueId('exp-'),
       date: localDateKey(),
       label,
       amount: value,
     }
-    setExpenses((current) => [newExp, ...current])
+    const nextExpenses = [newExp, ...localDataRef.current.expenses]
+    localDataRef.current = { ...localDataRef.current, expenses: nextExpenses }
+    setExpenses(nextExpenses)
+    if (serverOnlineRef.current) {
+      apiCreateExpense(newExp).then((res) => {
+        if (res.ok) noteRev(res.rev)
+        else {
+          notify(res.error || 'Gagal menyinkronkan beban ke server')
+          refreshFromServer()
+        }
+      })
+    }
     notify(`Beban ${label} (${formatRupiah(value)}) berhasil dicatat`)
+    return true
   }
 
-  const handleAiUpdatePrice = (productId: string, newPrice: number) => {
+  const handleAiUpdatePrice = (productId: string, newPrice: number): boolean => {
     const price = Number(newPrice)
-    if (!productById(productId) || !isAmount(price)) return rejectAiAction()
-    setProducts((current) =>
-      current.map((product) => (product.id === productId ? { ...product, price } : product))
-    )
+    const currentProducts = localDataRef.current.products
+    if (!currentProducts.some((p) => p.id === productId) || !isAmount(price)) return rejectAiAction()
+    const nextProducts = currentProducts.map((product) => (product.id === productId ? { ...product, price } : product))
+    localDataRef.current = { ...localDataRef.current, products: nextProducts }
+    setProducts(nextProducts)
+    if (serverOnlineRef.current) {
+      apiUpdateProduct(productId, { price }).then((res) => {
+        if (res.ok) noteRev(res.rev)
+        else {
+          notify(res.error || 'Gagal memperbarui harga di server')
+          refreshFromServer()
+        }
+      })
+    }
     notify(`Harga produk berhasil diperbarui`)
+    return true
   }
 
-  const handleAiAddProduct = (data: Omit<Product, 'id' | 'active'>) => {
+  const handleAiAddProduct = (data: Omit<Product, 'id' | 'active'>): boolean => {
     const name = String(data?.name ?? '').trim().slice(0, 100)
     const barcode = String(data?.barcode ?? '').trim().slice(0, 40)
     const price = Number(data?.price)
     const stock = Number(data?.stock)
-    const reorderPoint = Number(data?.reorderPoint)
-    if (!name || !barcode || !isAmount(price) || !isAmount(stock) || !isAmount(reorderPoint)) return rejectAiAction()
-    if (products.some((product) => product.barcode === barcode)) return notify('Barcode sudah digunakan produk lain')
+    if (!name || !barcode || !isAmount(price) || !isAmount(stock)) return rejectAiAction()
+    const currentProducts = localDataRef.current.products
+    if (currentProducts.some((product) => product.barcode === barcode)) {
+      notify('Barcode sudah digunakan produk lain')
+      return false
+    }
     // Gambar tidak pernah diterima dari asisten
-    const newProd: Product = { id: `p${Date.now()}`, barcode, name, price, stock: Math.floor(stock), reorderPoint: Math.floor(reorderPoint), active: true }
-    setProducts((curr) => [newProd, ...curr])
+    const newProd: Product = { id: nextUniqueId('p'), barcode, name, price, stock: Math.floor(stock), active: true }
+    const nextProducts = [newProd, ...currentProducts]
+    localDataRef.current = { ...localDataRef.current, products: nextProducts }
+    setProducts(nextProducts)
+    if (serverOnlineRef.current) {
+      apiCreateProduct(newProd).then((res) => {
+        if (res.ok) noteRev(res.rev)
+        else {
+          notify(res.error || 'Gagal menambahkan produk ke server')
+          refreshFromServer()
+        }
+      })
+    }
     notify('Produk baru ditambahkan via asisten AI')
+    return true
   }
 
-  const handleAiUpdateHotkeys = (newKeys: PaymentHotkeys) => {
+  const handleAiUpdateHotkeys = (newKeys: PaymentHotkeys): boolean => {
     const tunai = String(newKeys?.tunai ?? '').trim()
     const qris = String(newKeys?.qris ?? '').trim()
     if (!HOTKEY_PATTERN.test(tunai) || !HOTKEY_PATTERN.test(qris) || tunai.toUpperCase() === qris.toUpperCase()) return rejectAiAction()
-    setPaymentHotkeys({ tunai, qris })
+    const nextKeys = { tunai, qris }
+    setPaymentHotkeys(nextKeys)
+    if (serverOnlineRef.current) {
+      apiUpdateMeta({ paymentHotkeys: nextKeys }).then((res) => {
+        if (res.ok) noteRev(res.rev)
+        else {
+          notify(res.error || 'Gagal menyimpan hotkey ke server')
+          void refreshFromServer()
+        }
+      })
+    }
     notify(`Hotkey pembayaran berhasil diubah: Tunai [${tunai}], QRIS [${qris}]`)
+    return true
   }
 
-  const clearSampleData = () => {
+  const clearSampleData = async () => {
+    if (serverOnlineRef.current) {
+      const res = await apiClearSampleData()
+      if (!res.ok) {
+        notify(res.error || 'Gagal menghapus data contoh')
+        await refreshFromServer()
+        return
+      }
+      noteRev(res.rev)
+    }
     setSales((current) => current.filter((sale) => !sale.sample))
     setExpenses((current) => current.filter((expense) => !expense.sample))
     notify('Data contoh dihapus. Pembukuan kini hanya berisi catatan Anda')
   }
 
-  const handleAddExpense = (expenseData: Omit<Expense, 'id'>) => {
+  const handleAddExpense = async (expenseData: Omit<Expense, 'id'>) => {
     const newExp: Expense = {
       id: `exp-${Date.now()}`,
       ...expenseData,
+    }
+    if (serverOnlineRef.current) {
+      const res = await apiCreateExpense(newExp)
+      if (!res.ok || !res.expense) {
+        notify(res.error || 'Gagal mencatat beban operasional')
+        return
+      }
+      noteRev(res.rev)
+      setExpenses((current) => [res.expense!, ...current])
+      notify('Beban operasional berhasil dicatat')
+      return
     }
     setExpenses((current) => [newExp, ...current])
     notify('Beban operasional berhasil dicatat')
   }
 
-  const handleCancelSaleItem = (saleId: string, productId: string, cancelQty: number) => {
+  const handleDeleteExpense = async (expenseId: string) => {
+    if (serverOnlineRef.current) {
+      const res = await apiDeleteExpense(expenseId)
+      if (!res.ok) {
+        notify(res.error || 'Gagal menghapus catatan beban')
+        await refreshFromServer()
+        return
+      }
+      noteRev(res.rev)
+    }
+    setExpenses((current) => current.filter((expense) => expense.id !== expenseId))
+    notify('Catatan beban operasional berhasil dihapus')
+  }
+
+  const handleCancelSaleItem = async (saleId: string, productId: string, cancelQty: number) => {
     const sale = sales.find((s) => s.id === saleId)
     if (!sale) return
 
@@ -955,6 +1430,28 @@ function GlobalitiApp() {
     const refundAmount = item.price * actualQty
     const prod = products.find((p) => p.id === productId)
     const pName = prod?.name ?? 'Produk'
+
+    if (serverOnlineRef.current) {
+      const res = await apiCancelSaleItem(saleId, productId, actualQty)
+      if (!res.ok) {
+        notify(res.error || 'Gagal membatalkan item')
+        await refreshFromServer()
+        return
+      }
+      noteRev(res.rev)
+      if (res.product) {
+        setProducts((current) => current.map((p) => (p.id === productId ? res.product! : p)))
+      }
+      setSales((current) => {
+        if (res.deletedSale) return current.filter((s) => s.id !== saleId)
+        if (res.sale) return current.map((s) => (s.id === saleId ? res.sale! : s))
+        return current
+      })
+      notify(
+        `Pembelian ${res.productName || pName} (${res.cancelledQty ?? actualQty} unit) berhasil dibatalkan. Stok bertambah ${res.cancelledQty ?? actualQty} dan kas berkurang ${formatRupiah(res.refundAmount ?? refundAmount)}.`
+      )
+      return
+    }
 
     // 1. Restore product stock
     setProducts((current) =>
@@ -1002,7 +1499,24 @@ function GlobalitiApp() {
 
   const handleClearChat = () => {
     setAiMessages([defaultAiWelcomeMessage])
+    if (serverOnlineRef.current) {
+      apiClearAiMessages(defaultAiWelcomeMessage).then((res) => {
+        if (res.ok) noteRev(res.rev)
+        else {
+          notify(res.error || 'Gagal membersihkan riwayat asisten di server')
+          void refreshFromServer()
+        }
+      })
+    }
     notify('Riwayat percakapan asisten telah dibersihkan')
+  }
+
+  const handleCommitAiMessages = (msgs: AiMessage[]) => {
+    if (!serverOnlineRef.current || msgs.length === 0) return
+    apiUpsertAiMessages(msgs).then((res) => {
+      if (res.ok) noteRev(res.rev)
+      else void refreshFromServer()
+    })
   }
 
   return (
@@ -1038,7 +1552,7 @@ function GlobalitiApp() {
           </div>
           <div className="sidebar-section">
             <span className="sidebar-label">Pembukuan & Kendali</span>
-            <div className="sidebar-nav-group">
+            <div className={view === 'finance' ? 'sidebar-nav-group is-active' : 'sidebar-nav-group'}>
               <div className="nav-item-composite">
                 <button
                   type="button"
@@ -1137,6 +1651,7 @@ function GlobalitiApp() {
                 paymentHotkeys={paymentHotkeys}
                 onUpdatePaymentHotkeys={handleAiUpdateHotkeys}
                 onUpdateMessages={setAiMessages}
+                onCommitMessages={handleCommitAiMessages}
                 onClearChat={handleClearChat}
                 onAdjustStock={handleAiAdjustStock}
                 onRecordSale={handleAiRecordSale}
@@ -1147,6 +1662,22 @@ function GlobalitiApp() {
             </FloatingAssistant>
           </div>
         </header>
+
+        {syncDisconnected && serverOnlineRef.current && (
+          <div className="sync-banner" role="status">
+            <span>Koneksi sinkronisasi real-time terputus. Mencoba menghubungkan ulang ke server...</span>
+            {isRemoteClient && window.electronAPI?.network && (
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button type="button" className="secondary-button" onClick={() => window.electronAPI?.network?.retryRemote()}>
+                  Coba Lagi
+                </button>
+                <button type="button" className="secondary-button" onClick={() => window.electronAPI?.network?.switchToLocal()}>
+                  Mode Lokal
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <main className={`app-main ${view === 'pos' ? 'pos-layout' : 'app-main-full'}`}>
 
@@ -1211,7 +1742,7 @@ function GlobalitiApp() {
                     onDragEnd={() => { setDragId(null); setDragOverId(null) }}
                   >
                     <div className="product-image" style={{ backgroundImage: `url(${getProductImage(product)})` }}>
-                      <span className={`stock-chip ${product.stock <= product.reorderPoint ? 'low' : ''}`}>{product.stock}</span>
+                      <span className="stock-chip">{product.stock}</span>
                     </div>
                     <div className="product-tile-copy">
                       <div><strong>{product.name}</strong></div>
@@ -1227,7 +1758,7 @@ function GlobalitiApp() {
                 ) : (
                   <button key={product.id} className="product-tile" onClick={() => addToCart(product)}>
                     <div className="product-image" style={{ backgroundImage: `url(${getProductImage(product)})` }}>
-                      <span className={`stock-chip ${product.stock <= product.reorderPoint ? 'low' : ''}`}>{product.stock}</span>
+                      <span className="stock-chip">{product.stock}</span>
                     </div>
                     <div className="product-tile-copy">
                       <div><strong>{product.name}</strong></div>
@@ -1238,28 +1769,6 @@ function GlobalitiApp() {
                 ))}
               </div>
               {filteredProducts.length === 0 && <div className="inline-empty"><SearchEmpty /> Tidak ada produk yang cocok.</div>}
-            </div>
-
-            <div className="recent-sales">
-              <div className="recent-heading">
-                <h2>Transaksi Terakhir</h2>
-                <span className="recent-count">{sales.length} nota</span>
-              </div>
-              <div className="recent-list">
-                {sales.slice(0, 3).map((sale) => (
-                  <div className="recent-row" key={sale.id}>
-                    <div className="recent-icon"><Receipt size={16} /></div>
-                    <div>
-                      <strong>{sale.items.map((item) => {
-                        const product = productById(item.productId)
-                        return `${item.quantity}x ${product?.name ?? 'Produk dihapus'}`
-                      }).join(', ')}</strong>
-                      <span>{sale.time} · {sale.payment}</span>
-                    </div>
-                    <b>{formatRupiah(sale.total)}</b>
-                  </div>
-                ))}
-              </div>
             </div>
           </section>
 
@@ -1319,9 +1828,15 @@ function GlobalitiApp() {
                 </button>
               </div>
               <button className="complete-sale-button" onClick={requestPayment} disabled={cart.length === 0} title="Tekan Enter untuk membayar"><Check size={19} weight="bold" /> Bayar {formatRupiah(cartTotal)} <kbd className="hotkey-badge hotkey-badge-enter">Enter</kbd></button>
-              <span className="cart-footnote">Transaksi yang sudah dibayar tidak dapat dibatalkan.</span>
+              <span className="cart-footnote">Klik nota di bawah untuk melihat rincian atau membatalkan item.</span>
             </div>
           </aside>
+
+          <PosNotesPanel
+            sales={sales}
+            products={products}
+            onCancelSaleItem={handleCancelSaleItem}
+          />
             </>
           )}
 
@@ -1342,7 +1857,6 @@ function GlobalitiApp() {
                 <div className="catalog-stat"><span>Total Jenis Produk</span><strong>{products.length}</strong><small>Item terdaftar</small></div>
                 <div className="catalog-stat"><span>Total Stok Fisik</span><strong>{products.reduce((sum, product) => sum + product.stock, 0)}</strong><small>Item tersedia di toko</small></div>
                 <div className="catalog-stat"><span>Nilai Persediaan</span><strong>{formatRupiah(inventoryValue)}</strong><small>Estimasi harga perolehan</small></div>
-                <div className={lowStockCount > 0 ? 'catalog-stat attention' : 'catalog-stat'}><span>Stok Perlu Reorder</span><strong>{lowStockCount}</strong><small>Di bawah batas minimum</small></div>
               </div>
 
               <div className="catalog-toolbar">
@@ -1359,10 +1873,7 @@ function GlobalitiApp() {
 
               {catalogMode === 'cards' && (
               <div className="catalog-boxes-grid" role="region" aria-label="Daftar produk persediaan">
-                {catalogProducts.map((product) => {
-                  const isLowStock = product.stock <= product.reorderPoint
-
-                  return (
+                {catalogProducts.map((product) => (
                     <article
                       className={`catalog-box-card ${product.active ? '' : 'inactive'}`}
                       key={product.id}
@@ -1394,13 +1905,12 @@ function GlobalitiApp() {
                           <code className="catalog-box-barcode">{product.barcode}</code>
                         </div>
 
-                        <div className={`catalog-box-stock ${isLowStock ? 'low' : ''}`}>
+                        <div className="catalog-box-stock">
                           <div className="box-stock-header">
                             <div className="box-stock-amount">
                               <span>Stok</span>
                               <strong>{product.stock}</strong>
                             </div>
-                            {isLowStock && <span className="box-stock-pill low"><Warning size={12} /> Reorder</span>}
                           </div>
                         </div>
 
@@ -1409,8 +1919,7 @@ function GlobalitiApp() {
                         </div>
                       </div>
                     </article>
-                  )
-                })}
+                  ))}
                 {catalogProducts.length === 0 && (
                   <div className="table-empty">
                     <SearchEmpty /> Tidak ada produk yang sesuai dengan pencarian.
@@ -1433,10 +1942,8 @@ function GlobalitiApp() {
                     </tr>
                   </thead>
                   <tbody>
-                    {catalogProducts.map((product) => {
-                      const isLowStock = product.stock <= product.reorderPoint
-                      return (
-                        <tr key={product.id} className={`${product.active ? '' : 'inactive'} ${isLowStock ? 'low' : ''}`}>
+                    {catalogProducts.map((product) => (
+                        <tr key={product.id} className={product.active ? '' : 'inactive'}>
                           <td>
                             <div className="catalog-table-product">
                               <div className="catalog-table-thumb" style={{ backgroundImage: `url(${getProductImage(product)})` }} role="img" aria-label={product.name} />
@@ -1447,13 +1954,11 @@ function GlobalitiApp() {
                           <td className="num price">{formatRupiah(product.price)}</td>
                           <td className="num stock">{product.stock}</td>
                           <td>
-                            {isLowStock && <span className="box-stock-pill low"><Warning size={12} /> Reorder</span>}
                             {!product.active && <span className="status-pill paused inactive-prominent-badge"><Prohibit size={12} weight="bold" /> Nonaktif</span>}
                           </td>
                           <td><div className="catalog-table-actions">{productActions(product)}</div></td>
                         </tr>
-                      )
-                    })}
+                      ))}
                   </tbody>
                 </table>
                 {catalogProducts.length === 0 && (
@@ -1475,7 +1980,7 @@ function GlobalitiApp() {
               hasSampleData={hasSampleData}
               onClearSampleData={clearSampleData}
               onAddExpense={handleAddExpense}
-              onCancelSaleItem={handleCancelSaleItem}
+              onDeleteExpense={handleDeleteExpense}
               onNotify={notify}
               tab={financeTab}
               onTabChange={setFinanceTab}
@@ -1495,6 +2000,15 @@ function GlobalitiApp() {
               onSetZoom={setZoomFactor}
               onProfileSaved={(next) => {
                 setProfile(next)
+                if (serverOnlineRef.current) {
+                  apiUpdateMeta({ profile: next }).then((res) => {
+                    if (res.ok) noteRev(res.rev)
+                    else {
+                      notify(res.error || 'Gagal menyimpan pengaturan ke server')
+                      void refreshFromServer()
+                    }
+                  })
+                }
                 notify('Pengaturan unit usaha disimpan')
               }}
               onGroqKeySaved={(configured) => {
@@ -1543,7 +2057,6 @@ function GlobalitiApp() {
               <div className="field-row">
                 <label className="field"><span>Harga jual</span><input name="price" type="number" min="0" value={productForm.price} onChange={updateProductForm} /></label>
                 <label className="field"><span>Stok awal</span><input name="stock" type="number" min="0" value={productForm.stock} onChange={updateProductForm} /></label>
-                <label className="field"><span>Batas stok rendah</span><input name="reorderPoint" type="number" min="0" value={productForm.reorderPoint} onChange={updateProductForm} /></label>
               </div>
             </div>
             <div className="modal-footer"><button type="button" className="secondary-button" onClick={() => setShowProductForm(false)}>Batal</button><button className="modal-primary" type="submit"><Check size={17} weight="bold" /> Simpan produk</button></div>
@@ -1609,7 +2122,15 @@ function GlobalitiApp() {
               <button
                 type="button"
                 className="primary-action danger-action"
-                onClick={() => {
+                onClick={async () => {
+                  if (serverOnlineRef.current) {
+                    const res = await apiResetAllStock()
+                    if (!res.ok) {
+                      notify(res.error || 'Gagal menolkan stok produk')
+                      return
+                    }
+                    noteRev(res.rev)
+                  }
                   setProducts((current) => current.map((p) => ({ ...p, stock: 0 })))
                   notify('Semua stok produk berhasil diatur menjadi 0')
                   setConfirmResetAllStock(false)
@@ -1698,7 +2219,23 @@ function GlobalitiApp() {
               <button
                 type="button"
                 className="primary-action danger-action"
-                onClick={() => {
+                onClick={async () => {
+                  if (serverOnlineRef.current) {
+                    const res = await apiResetFinance(resetFinanceRestoreStock)
+                    if (!res.ok) {
+                      notify(res.error || 'Gagal mereset data keuangan')
+                      return
+                    }
+                    noteRev(res.rev)
+                    await refreshFromServer()
+                    notify(
+                      resetFinanceRestoreStock
+                        ? 'Seluruh data keuangan berhasil direset dan stok produk dikembalikan ke awal'
+                        : 'Seluruh data keuangan (penjualan dan beban) berhasil direset'
+                    )
+                    setConfirmResetFinance(false)
+                    return
+                  }
                   if (resetFinanceRestoreStock) {
                     const soldMap: Record<string, number> = {}
                     sales.forEach((s) => {
@@ -1734,7 +2271,7 @@ function GlobalitiApp() {
         <div className="modal-backdrop-globaliti" role="presentation" onClick={() => setConfirmingPayment(false)}>
           <div className="sale-modal" role="dialog" aria-modal="true" aria-label="Konfirmasi pembayaran" onClick={(event) => event.stopPropagation()}>
             <h2>Konfirmasi pembayaran</h2>
-            <p>Periksa kembali pesanan. Transaksi yang sudah dibayar tidak dapat dibatalkan.</p>
+            <p>Periksa kembali pesanan sebelum menyelesaikan pembayaran.</p>
             <div className="sale-receipt">
               <div><span>Jumlah barang</span><strong>{cartCount}</strong></div>
               <div><span>Metode</span><strong>{paymentMethod}</strong></div>
@@ -1753,7 +2290,11 @@ function GlobalitiApp() {
           <div className="sale-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
             <div className="success-mark"><Check size={28} weight="bold" /></div>
             <h2>Pembayaran berhasil</h2>
-            <p>Stok telah diperbarui dan transaksi masuk ke riwayat hari ini.</p>
+            <p>
+              {serverOnlineRef.current
+                ? 'Stok telah diperbarui dan transaksi masuk ke riwayat hari ini.'
+                : 'Mode lokal: transaksi disimpan di browser ini dan tidak dikirim ke server.'}
+            </p>
             <div className="sale-receipt">
               <div><span>ID transaksi</span><strong>{saleComplete.id}</strong></div>
               <div><span>Total dibayar</span><strong>{formatRupiah(saleComplete.total)}</strong></div>

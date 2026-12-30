@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 test('backup contains data, not credentials', async ({ page }) => {
   await page.goto('http://127.0.0.1:4173')
   await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
+  await page.locator('.settings-advanced > summary').click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Unduh Cadangan', exact: true }).click()
   const file = await download

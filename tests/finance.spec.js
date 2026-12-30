@@ -57,4 +57,12 @@ test('recording an expense updates the income statement', async ({ page }) => {
   await page.reload()
   await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
   await expect(page.locator('.finance-page')).toContainText('Tes Beban Playwright')
+
+  // F-A6: hapus catatan beban lewat konfirmasi di tab Beban Operasional
+  await page.locator('.sidebar-subnav').getByRole('button', { name: 'Beban Operasional', exact: true }).click()
+  await page.getByRole('button', { name: 'Hapus beban Tes Beban Playwright', exact: true }).click()
+  const confirmDialog = page.getByRole('dialog', { name: 'Hapus catatan beban' })
+  await expect(confirmDialog).toBeVisible()
+  await confirmDialog.getByRole('button', { name: 'Hapus beban', exact: true }).click()
+  await expect(page.locator('.finance-simple-table')).not.toContainText('Tes Beban Playwright')
 })

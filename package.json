@@ -6,7 +6,7 @@
   "type": "module",
   "main": "electron/main.mjs",
   "engines": {
-    "node": ">=20.3"
+    "node": ">=22.5"
   },
   "scripts": {
     "dev": "vite",

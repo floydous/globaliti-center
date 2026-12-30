@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   Check,
   DownloadSimple,
-  Eye,
   FileText,
   Plus,
   Printer,
+  Trash,
   X,
 } from '@phosphor-icons/react'
 import type { Expense, Product, Sale } from '../types'
@@ -14,7 +14,7 @@ import DailySales from './DailySales'
 import PrintFrame from './PrintFrame'
 import { estimateCost } from '../lib/hpp'
 import { costRatio, reportPeriod, type BusinessProfile } from '../lib/business'
-import { formatLongDate } from '../lib/dailySales'
+import { formatLongDate, localDateKey } from '../lib/dailySales'
 
 export type FinanceTab = 'laba_rugi' | 'neraca' | 'penjualan' | 'beban'
 
@@ -26,7 +26,7 @@ type FinanceViewProps = {
   hasSampleData: boolean
   onClearSampleData: () => void
   onAddExpense: (expense: Omit<Expense, 'id'>) => void
-  onCancelSaleItem?: (saleId: string, productId: string, cancelQty: number) => void
+  onDeleteExpense?: (expenseId: string) => void
   onNotify?: (message: string) => void
   tab?: FinanceTab
   onTabChange?: (tab: FinanceTab) => void
@@ -47,28 +47,44 @@ export default function FinanceView({
   hasSampleData,
   onClearSampleData,
   onAddExpense,
-  onCancelSaleItem,
+  onDeleteExpense,
   onNotify,
   tab = 'laba_rugi',
 }: FinanceViewProps) {
   const [showExpenseModal, setShowExpenseModal] = useState(false)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
   const [confirmClearSample, setConfirmClearSample] = useState(false)
+  const [expenseToDeleteId, setExpenseToDeleteId] = useState<string | null>(null)
+  const expenseToDelete = useMemo(
+    () => (expenseToDeleteId ? expenses.find((exp) => exp.id === expenseToDeleteId) ?? null : null),
+    [expenseToDeleteId, expenses]
+  )
+
+  useEffect(() => {
+    if (expenseToDeleteId && !expenseToDelete) {
+      setExpenseToDeleteId(null)
+    }
+  }, [expenseToDeleteId, expenseToDelete])
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
   const [expenseForm, setExpenseForm] = useState({
     label: '',
     amount: 50000,
-    date: new Date().toISOString().slice(0, 10),
+    date: localDateKey(),
   })
 
-  // Escape menutup pratinjau dokumen, sama seperti tombol Tutup
+  // Escape menutup pratinjau dokumen dan kunci scroll latar agar tidak muncul dua scrollbar
   useEffect(() => {
     if (!showPreviewModal) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setShowPreviewModal(false)
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
   }, [showPreviewModal])
 
   const ratio = costRatio(profile)
@@ -127,7 +143,7 @@ export default function FinanceView({
     setExpenseForm({
       label: '',
       amount: 50000,
-      date: new Date().toISOString().slice(0, 10),
+      date: localDateKey(),
     })
   }
 
@@ -170,18 +186,11 @@ export default function FinanceView({
             <Plus size={16} weight="bold" /> Catat Beban
           </button>
           <button
-            className="secondary-button"
-            onClick={() => setShowPreviewModal(true)}
-            title="Lihat format dokumen resmi sebelum mencetak"
-          >
-            <Eye size={16} /> Pratinjau Dokumen
-          </button>
-          <button
             className="primary-action"
             onClick={() => setShowPreviewModal(true)}
-            title="Buka pratinjau dan opsi cetak laporan keuangan (PDF / Printer)"
+            title="Buka pratinjau, unduh PDF, dan cetak laporan keuangan"
           >
-            <Printer size={16} /> Cetak Laporan
+            <Printer size={16} /> Cetak Laporan Keuangan
           </button>
         </div>
       </div>
@@ -307,7 +316,7 @@ export default function FinanceView({
           products={products}
           costRatio={ratio}
           profile={profile}
-          onCancelSaleItem={onCancelSaleItem}
+          onNotify={onNotify}
         />
       )}
 
@@ -325,6 +334,7 @@ export default function FinanceView({
                   <th>Tanggal</th>
                   <th>Keperluan</th>
                   <th className="text-right">Nominal</th>
+                  {onDeleteExpense && <th className="text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody>
@@ -335,10 +345,50 @@ export default function FinanceView({
                     <td className="text-right font-bold">
                       {formatRupiah(exp.amount)}
                     </td>
+                    {onDeleteExpense && (
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          className="danger-button"
+                          aria-label={`Hapus beban ${exp.label}`}
+                          onClick={() => setExpenseToDeleteId(exp.id)}
+                        >
+                          <Trash size={14} weight="bold" /> Hapus
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {expenseToDelete && onDeleteExpense && (
+        <div className="modal-backdrop-globaliti" role="presentation" onClick={() => setExpenseToDeleteId(null)}>
+          <div className="form-modal" role="dialog" aria-modal="true" aria-label="Hapus catatan beban" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h2>Hapus catatan beban?</h2>
+                <p className="modal-sub">
+                  Beban <strong>{expenseToDelete.label}</strong> ({formatRupiah(expenseToDelete.amount)}, {expenseToDelete.date}) akan dihapus dari laporan keuangan. Tindakan ini tidak bisa dibatalkan.
+                </p>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="secondary-button" onClick={() => setExpenseToDeleteId(null)}>Batal</button>
+              <button
+                type="button"
+                className="primary-action danger-action"
+                onClick={() => {
+                  onDeleteExpense(expenseToDelete.id)
+                  setExpenseToDeleteId(null)
+                }}
+              >
+                Hapus beban
+              </button>
+            </div>
           </div>
         </div>
       )}

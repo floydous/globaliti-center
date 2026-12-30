@@ -39,6 +39,20 @@ export async function saveGroqKey(key: string): Promise<{ ok: boolean; message?:
   }
 }
 
+export async function deleteGroqKey(): Promise<{ ok: boolean; message?: string }> {
+  try {
+    const res = await fetch('/api/groq-key', {
+      method: 'DELETE',
+      headers: apiHeaders(),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) return { ok: false, message: data.message || 'Gagal menghapus kunci API Groq' }
+    return { ok: true }
+  } catch {
+    return { ok: false, message: 'Server lokal tidak dapat diakses, kunci tidak dihapus' }
+  }
+}
+
 export async function testGroqKey(key: string): Promise<{ ok: boolean; message: string }> {
   try {
     const res = await fetch('/api/groq/test', {

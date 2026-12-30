@@ -4,13 +4,15 @@ import { mockGroqStatus, useLocalAssistant } from './helpers/groqKey.js'
 test.describe('Pengaturan dan activations asistentes', () => {
   test('konsep operator kasir dihapus seluruhnya dari aplikasi', async ({ page }) => {
     await page.addInitScript(() => {
+      const now = new Date()
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
       localStorage.setItem('globaliti_store_v1', JSON.stringify({
         version: 1,
-        savedAt: new Date().toISOString(),
+        savedAt: now.toISOString(),
         data: {
           products: [],
           sales: [
-            { id: 'TRX-0001', date: new Date().toISOString().slice(0, 10), time: '08:14', items: [{ productId: 'p1', quantity: 1, price: 8000 }], total: 8000, payment: 'Tunai' },
+            { id: 'TRX-0001', date: today, time: '08:14', items: [{ productId: 'p1', quantity: 1, price: 8000 }], total: 8000, payment: 'Tunai' },
           ],
           expenses: [],
           aiMessages: [],
@@ -94,7 +96,8 @@ test.describe('Pengaturan dan activations asistentes', () => {
     expect(inBrowser).not.toContain('gsk_')
 
     // Kunci dibersihkan supaya berkas server tidak tertinggal.
-    await page.request.post('http://127.0.0.1:4173/api/groq-key', { data: { key: '' } })
+    const del = await page.request.delete('http://127.0.0.1:4173/api/groq-key')
+    expect(del.ok()).toBe(true)
   })
 })
 

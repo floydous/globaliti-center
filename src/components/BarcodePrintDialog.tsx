@@ -78,7 +78,7 @@ export default function BarcodePrintDialog({ products, onClose }: { products: Pr
         a.href = url
         a.download = filename
         a.click()
-        URL.revokeObjectURL(url)
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
       }, 'image/png')
       return
     }
@@ -130,7 +130,7 @@ export default function BarcodePrintDialog({ products, onClose }: { products: Pr
       a.href = url
       a.download = filename
       a.click()
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     }, 'image/png')
   }
 

@@ -606,14 +606,18 @@
 
 .daily-day-body {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 32px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
   padding: 16px;
   border-top: 1px solid var(--gc-border);
 }
 
 .daily-col-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0 0 4px;
   color: var(--gc-text);
   font-size: var(--gc-fs-small);
@@ -621,9 +625,9 @@
 }
 
 .daily-col-title span {
-  margin-left: 6px;
   color: var(--gc-muted);
   font-weight: 400;
+  text-align: right;
 }
 
 .daily-products,

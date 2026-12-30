@@ -7,8 +7,15 @@ test.describe('Settings Zona Berbahaya', () => {
     // Navigate to Pengaturan
     await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
 
-    // Verify Zona Berbahaya container exists
+    // Advanced Settings is collapsed by default
+    const advanced = page.locator('.settings-advanced')
+    await expect(advanced).toBeVisible()
+    await expect(advanced).not.toHaveAttribute('open', '')
     const dangerZone = page.locator('.settings-danger-card')
+    await expect(dangerZone).toBeHidden()
+
+    // Open Advanced Settings to reveal Zona Berbahaya
+    await advanced.locator('summary').click()
     await expect(dangerZone).toBeVisible()
     await expect(dangerZone).toContainText('Zona Berbahaya')
     await expect(dangerZone).toContainText('Nolkan Semua Stok Produk')

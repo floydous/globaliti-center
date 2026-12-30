@@ -1,18 +1,33 @@
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
-import { getDb, getStoreData, saveStoreData, isDbEmpty, DB_FILE, DEFAULT_PRODUCTS } from '../scripts/sqlite-store.mjs'
+import os from 'node:os'
+import path from 'node:path'
 
 test.describe('SQLite Local Store Backend', () => {
-  let baselineStore = null
+  let tmpDir
+  let getDb
+  let getStoreData
+  let saveStoreData
+  let isDbEmpty
+  let DB_FILE
+  let DEFAULT_PRODUCTS
 
-  test.beforeAll(() => {
-    baselineStore = getStoreData()
+  test.beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'globaliti-store-test-'))
+    process.env.GLOBALITI_DB_FILE = path.join(tmpDir, 'store.db')
+    const mod = await import(`../scripts/sqlite-store.mjs?t=${Date.now()}`)
+    getDb = mod.getDb
+    getStoreData = mod.getStoreData
+    saveStoreData = mod.saveStoreData
+    isDbEmpty = mod.isDbEmpty
+    DB_FILE = mod.DB_FILE
+    DEFAULT_PRODUCTS = mod.DEFAULT_PRODUCTS
   })
 
   test.afterAll(() => {
-    if (baselineStore) {
-      saveStoreData(baselineStore)
-    }
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    } catch {}
   })
 
   test('initializes database and creates required tables', () => {

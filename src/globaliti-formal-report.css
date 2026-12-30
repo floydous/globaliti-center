@@ -67,8 +67,9 @@
 
 .preview-bar-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .preview-paper-container {
@@ -384,7 +385,24 @@
 
 @media (max-width: 768px) {
   .preview-paper-container {
-    padding: 24px 16px;
+    padding: 20px 14px;
+  }
+  .formal-kop {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .formal-kop-logo {
+    width: 44px;
+    height: 44px;
+  }
+  .formal-kop-spacer {
+    display: none;
+  }
+  .formal-kop-school {
+    font-size: 15px;
+  }
+  .formal-kop-unit {
+    font-size: 11.5px;
   }
   .formal-skontro-grid {
     grid-template-columns: 1fr;

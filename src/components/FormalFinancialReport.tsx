@@ -56,7 +56,7 @@ export default function FormalFinancialReport({
   const expenseRows = expenses.map((exp, index) => (
     <tr key={exp.id || index}>
       <td className="formal-indent">{exp.label}</td>
-      <td className="text-center">4</td>
+      <td className="text-center">3</td>
       <td className="text-right">{formatDeduction(exp.amount)}</td>
       <td className="text-right"></td>
     </tr>
@@ -114,7 +114,7 @@ export default function FormalFinancialReport({
             </tr>
             <tr>
               <td className="formal-indent">Beban Pokok Penjualan Es Krim Terjual</td>
-              <td className="text-center">3</td>
+              <td className="text-center">2</td>
               <td className="text-right">{formatDeduction(cogsIceCream)}</td>
               <td className="text-right"></td>
             </tr>

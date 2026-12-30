@@ -8,6 +8,7 @@ test('checkout updates stock, receipt, and finance revenue', async ({ page }) =>
   await page.getByRole('button', { name: /Bayar Rp/ }).click()
   await page.getByRole('dialog', { name: 'Konfirmasi pembayaran' }).getByRole('button', { name: /Bayar Rp/ }).click()
   await expect(page.getByRole('dialog')).toContainText('Pembayaran berhasil')
+  await expect(page.getByRole('dialog')).toContainText('Mode lokal')
   await expect(page.getByRole('dialog')).toContainText('Rp 12.000')
   await page.getByRole('button', { name: /^Transaksi baru/ }).click()
   await expect(page.locator('.product-tile').filter({ hasText: 'Vanilla Cone' }).locator('.stock-chip')).toHaveText('16')

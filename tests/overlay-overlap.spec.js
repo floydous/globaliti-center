@@ -57,7 +57,7 @@ test('the page title stays visible when scrolled on mobile', async ({ page }) =>
 test('the formal report preview closes on Escape', async ({ page }) => {
   await page.goto('http://127.0.0.1:4173')
   await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
-  await page.getByRole('button', { name: 'Pratinjau Dokumen', exact: true }).click()
+  await page.getByRole('button', { name: 'Cetak Laporan Keuangan', exact: true }).click()
   await expect(page.locator('.preview-modal-overlay')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.preview-modal-overlay')).toHaveCount(0)

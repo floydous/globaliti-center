@@ -1,4 +1,4 @@
-import type { AiMessage, Expense, PaymentHotkeys, Product, Sale } from '../types'
+import type { AiMessage, Expense, PaymentHotkeys, Product, Sale, SaleItem, ServerNetworkStatus } from '../types'
 import { normalizeProfile, type BusinessProfile } from './business'
 import { markLegacyExpenses, markLegacySales } from './sampleData'
 import { apiHeaders } from './apiAuth'
@@ -16,6 +16,53 @@ export type StoreData = {
 
 export const STORE_KEY = 'globaliti_store_v1'
 
+export const CLIENT_ID = (() => {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID()
+    }
+  } catch {}
+  return `client-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+})()
+
+function storeHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  return apiHeaders({ ...extra, 'x-globaliti-client': CLIENT_ID })
+}
+
+export type ApiResult<T = Record<string, unknown>> = {
+  ok: boolean
+  status?: number
+  error?: string
+  code?: string
+  rev?: number
+  available?: number
+  productId?: string
+} & Partial<T>
+
+async function requestJson<T>(url: string, init: RequestInit = {}): Promise<ApiResult<T>> {
+  try {
+    const res = await fetch(url, {
+      ...init,
+      headers: storeHeaders((init.headers as Record<string, string>) || {}),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok || json.ok === false) {
+      return {
+        ok: false,
+        status: res.status,
+        error: json.error || json.message || `HTTP ${res.status}`,
+        code: json.code,
+        rev: typeof json.rev === 'number' ? json.rev : undefined,
+        available: typeof json.available === 'number' ? json.available : undefined,
+        productId: typeof json.productId === 'string' ? json.productId : undefined,
+      } as ApiResult<T>
+    }
+    return { ...json, ok: true, status: res.status } as ApiResult<T>
+  } catch {
+    return { ok: false, status: 0, error: 'Tidak dapat menghubungi server' } as ApiResult<T>
+  }
+}
+
 export function normalizeStoreData(source: any): Partial<StoreData> {
   if (!source || typeof source !== 'object') return {}
   const sales = (Array.isArray(source.sales) ? source.sales : []).map((sale: Sale & { operator?: string }) => {
@@ -23,7 +70,7 @@ export function normalizeStoreData(source: any): Partial<StoreData> {
     return rest
   })
   const products = (Array.isArray(source.products) ? source.products : []).map((product: Product & Record<string, unknown>) => {
-    const { category: _c, unit: _u, cost: _m, ...rest } = product
+    const { category: _c, unit: _u, cost: _m, reorderPoint: _rp, ...rest } = product
     return rest
   })
   const expenses = (Array.isArray(source.expenses) ? source.expenses : []).map((expense: Expense & { category?: string }) => {
@@ -56,25 +103,25 @@ export function loadStore(): Partial<StoreData> {
   return normalizeStoreData(saved.data)
 }
 
-export async function syncToServer(data: StoreData): Promise<boolean> {
-  try {
-    const res = await fetch('/api/db/store', {
-      method: 'PUT',
-      headers: apiHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(data),
-    })
-    return res.ok
-  } catch {
-    return false
-  }
-}
-
-export function saveStore(data: StoreData) {
+export function saveStoreLocal(data: StoreData) {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, savedAt: new Date().toISOString(), data }))
   } catch {
-    // Abaikan kegagalan kuota localStorage; sync ke server SQLite tetap berjalan
+    // Abaikan kegagalan kuota localStorage
   }
+}
+
+export async function syncToServer(data: StoreData, expectedRev?: number): Promise<ApiResult<{ rev: number }>> {
+  const body = expectedRev != null ? { expectedRev, data } : data
+  return requestJson<{ rev: number }>('/api/db/store', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function saveStore(data: StoreData) {
+  saveStoreLocal(data)
 
   // Di lingkungan pengujian otomatis (Playwright / WebDriver), isolasi data antar-worker
   // dijaga agar pengujian paralel tidak saling mengotori state server.
@@ -84,39 +131,228 @@ export function saveStore(data: StoreData) {
   syncToServer(data).catch(() => {})
 }
 
-export async function fetchServerStore(): Promise<{ ok: boolean; data?: Partial<StoreData>; empty?: boolean; isDefaultSeed?: boolean }> {
+export async function fetchServerStore(): Promise<{ ok: boolean; data?: Partial<StoreData>; empty?: boolean; isDefaultSeed?: boolean; rev?: number }> {
   try {
     const res = await fetch('/api/db/store', {
-      headers: apiHeaders(),
+      headers: storeHeaders(),
     })
     if (!res.ok) return { ok: false }
     const json = await res.json()
     if (!json.ok) return { ok: false }
-    if (json.empty) return { ok: true, empty: true, isDefaultSeed: Boolean(json.isDefaultSeed) }
+    const rev = typeof json.rev === 'number' ? json.rev : (typeof json.data?.rev === 'number' ? json.data.rev : undefined)
+    if (json.empty) return { ok: true, empty: true, isDefaultSeed: Boolean(json.isDefaultSeed), rev }
     if (json.data) {
       const normalized = normalizeStoreData(json.data)
       try {
         localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, savedAt: new Date().toISOString(), data: normalized }))
       } catch {}
-      return { ok: true, data: normalized, empty: false, isDefaultSeed: Boolean(json.isDefaultSeed) }
+      return { ok: true, data: normalized, empty: false, isDefaultSeed: Boolean(json.isDefaultSeed), rev }
     }
-    return { ok: true, empty: true, isDefaultSeed: Boolean(json.isDefaultSeed) }
+    return { ok: true, empty: true, isDefaultSeed: Boolean(json.isDefaultSeed), rev }
   } catch {
     return { ok: false }
   }
 }
 
-export async function migrateLocalStoreToServer(data: StoreData): Promise<boolean> {
+export async function migrateLocalStoreToServer(data: StoreData): Promise<{ ok: boolean; migrated: boolean; rev?: number }> {
   try {
     const res = await fetch('/api/db/migrate', {
       method: 'POST',
-      headers: apiHeaders({ 'Content-Type': 'application/json' }),
+      headers: storeHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(data),
     })
     const json = await res.json()
-    return Boolean(json.ok && json.migrated)
+    return {
+      ok: Boolean(json.ok),
+      migrated: Boolean(json.ok && json.migrated),
+      rev: typeof json.rev === 'number' ? json.rev : undefined,
+    }
   } catch {
-    return false
+    return { ok: false, migrated: false }
+  }
+}
+
+export function apiCreateSale(payload: { items: SaleItem[]; payment: 'Tunai' | 'QRIS'; date?: string; time?: string }) {
+  return requestJson<{ rev: number; sale: Sale; products: Product[] }>('/api/db/sales', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function apiCancelSaleItem(saleId: string, productId: string, quantity: number) {
+  return requestJson<{
+    rev: number
+    saleId: string
+    productId: string
+    productName: string
+    cancelledQty: number
+    refundAmount: number
+    deletedSale: boolean
+    sale: Sale | null
+    product: Product | null
+  }>(`/api/db/sales/${encodeURIComponent(saleId)}/cancel-item`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ productId, quantity }),
+  })
+}
+
+export function apiCreateProduct(payload: Partial<Product> & { name: string; barcode: string }) {
+  return requestJson<{ rev: number; product: Product }>('/api/db/products', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function apiUpdateProduct(id: string, payload: Partial<Product>) {
+  return requestJson<{ rev: number; product: Product }>(`/api/db/products/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function apiAdjustProductStock(id: string, payload: { delta?: number; setStock?: number }) {
+  return requestJson<{ rev: number; product: Product }>(`/api/db/products/${encodeURIComponent(id)}/stock`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function apiToggleProductActive(id: string, active: boolean) {
+  return requestJson<{ rev: number; product: Product }>(`/api/db/products/${encodeURIComponent(id)}/active`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ active }),
+  })
+}
+
+export function apiReorderProducts(ids: string[]) {
+  return requestJson<{ rev: number }>('/api/db/products/reorder', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  })
+}
+
+export function apiDeleteProduct(id: string) {
+  return requestJson<{ rev: number; deletedId: string; deletedProductIds: string[] }>(`/api/db/products/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function apiCreateExpense(payload: Omit<Expense, 'id'> & { id?: string }) {
+  return requestJson<{ rev: number; expense: Expense }>('/api/db/expenses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function apiDeleteExpense(id: string) {
+  return requestJson<{ rev: number; deletedId: string }>(`/api/db/expenses/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function apiClearSampleData() {
+  return requestJson<{ rev: number }>('/api/db/clear-sample', { method: 'POST' })
+}
+
+export function apiResetAllStock() {
+  return requestJson<{ rev: number }>('/api/db/reset-stock', { method: 'POST' })
+}
+
+export function apiResetFinance(restoreStock: boolean) {
+  return requestJson<{ rev: number }>('/api/db/reset-finance', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ restoreStock }),
+  })
+}
+
+export function apiUpdateMeta(payload: {
+  profile?: BusinessProfile
+  paymentHotkeys?: PaymentHotkeys
+  deletedProductIds?: string[]
+}) {
+  return requestJson<{ rev: number }>('/api/db/meta', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function apiUpsertAiMessages(messages: AiMessage[]) {
+  return requestJson<{ rev: number; messages: AiMessage[] }>('/api/db/ai-messages/upsert', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages }),
+  })
+}
+
+export function apiClearAiMessages(welcomeMessage: AiMessage) {
+  return requestJson<{ rev: number; messages: AiMessage[] }>('/api/db/ai-messages', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ welcomeMessage }),
+  })
+}
+
+export async function fetchNetworkStatus(): Promise<ServerNetworkStatus | null> {
+  try {
+    const res = await fetch('/api/network/status', { headers: storeHeaders() })
+    if (!res.ok) return null
+    const json = await res.json()
+    return json.ok ? (json as ServerNetworkStatus) : null
+  } catch {
+    return null
+  }
+}
+
+export type StoreEventPayload = {
+  rev: number
+  scope?: string
+  clientId?: string
+  ts?: number
+}
+
+export function subscribeStoreEvents(handlers: {
+  onReady?: (payload: { rev: number }) => void
+  onChange?: (payload: StoreEventPayload) => void
+  onConnectionChange?: (connected: boolean) => void
+}): () => void {
+  if (typeof EventSource === 'undefined') return () => {}
+  const source = new EventSource('/api/db/events')
+
+  source.addEventListener('open', () => {
+    handlers.onConnectionChange?.(true)
+  })
+
+  source.addEventListener('ready', (event) => {
+    handlers.onConnectionChange?.(true)
+    try {
+      const data = JSON.parse((event as MessageEvent).data)
+      if (typeof data?.rev === 'number') handlers.onReady?.({ rev: data.rev })
+    } catch {}
+  })
+
+  source.addEventListener('change', (event) => {
+    try {
+      const data = JSON.parse((event as MessageEvent).data)
+      if (typeof data?.rev === 'number') handlers.onChange?.(data as StoreEventPayload)
+    } catch {}
+  })
+
+  source.addEventListener('error', () => {
+    handlers.onConnectionChange?.(false)
+  })
+
+  return () => {
+    source.close()
   }
 }
 
@@ -143,7 +379,7 @@ export interface BackupListResult {
 
 export async function fetchBackupList(): Promise<BackupListResult | null> {
   try {
-    const res = await fetch('/api/db/backups', { headers: apiHeaders() })
+    const res = await fetch('/api/db/backups', { headers: storeHeaders() })
     if (!res.ok) return null
     const json = await res.json()
     return json.ok ? json : null
@@ -156,7 +392,7 @@ export async function runDailyBackup(): Promise<{ ok: boolean; message?: string 
   try {
     const res = await fetch('/api/db/backups/run', {
       method: 'POST',
-      headers: apiHeaders(),
+      headers: storeHeaders(),
     })
     if (!res.ok) return { ok: false }
     const json = await res.json()

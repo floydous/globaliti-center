@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Broom, Sparkle, X } from '@phosphor-icons/react'
 import '../globaliti-assistant.css'
 
@@ -16,6 +16,9 @@ export default function FloatingAssistant({
   const [open, setOpen] = useState(false)
   const launcher = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!enabled && open) setOpen(false)
+  }, [enabled, open])
   const close = () => {
     setOpen(false)
     launcher.current?.focus()

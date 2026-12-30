@@ -24,7 +24,7 @@ test.describe('Profil unit usaha dan laporan', () => {
     await page.reload()
     await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
     await expect(page.locator('.finance-sub')).toContainText('Toko Uji Mandiri')
-    await page.getByRole('button', { name: 'Pratinjau Dokumen', exact: true }).click()
+    await page.getByRole('button', { name: 'Cetak Laporan Keuangan', exact: true }).click()
     const doc = page.locator('.preview-modal-shell')
     await expect(doc).toContainText('UNIT USAHA KREATIF: TOKO UJI MANDIRI')
     // Kas = modal awal 2.000.000 + penjualan 0 - beban operasional 0
@@ -96,11 +96,13 @@ test.describe('Data contoh', () => {
     }
     await expect(page.locator('.recent-row')).toHaveCount(2)
     await page.reload()
+    await expect(page.locator('.recent-sales .daily-sale-card[data-sale-id="TRX-0001"]')).toHaveCount(1)
+    await expect(page.locator('.recent-sales .daily-sale-card[data-sale-id="TRX-0002"]')).toHaveCount(1)
     await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
     await expect(page.getByRole('status')).toHaveCount(0)
     await page.locator('.sidebar-subnav').getByRole('button', { name: 'Penjualan Harian' }).click()
-    await expect(page.locator('.daily-sales')).toContainText('TRX-0001')
-    await expect(page.locator('.daily-sales')).toContainText('TRX-0002')
+    await expect(page.locator('.daily-sales')).toContainText('Matcha Cup')
+    await expect(page.locator('.daily-sales')).toContainText('24 → 22')
   })
 
   test('nota contoh dari penyimpanan lama (tanpa penanda) ikut dikenali', async ({ page }) => {
@@ -117,9 +119,12 @@ test.describe('Data contoh', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Hapus data contoh' }).click()
     await page.locator('.sidebar-subnav').getByRole('button', { name: 'Penjualan Harian' }).click()
     await page.getByRole('button', { name: 'Semua', exact: true }).click()
-    // Nota asli bertanggal tetap ada; tiga nota contoh hilang
-    await expect(page.locator('.daily-sales')).toContainText('TRX-0004')
-    await expect(page.locator('.daily-sales')).not.toContainText('TRX-0001')
+    await expect(page.locator('.daily-sales')).toContainText('Matcha Cup')
+    await expect(page.locator('.daily-sales')).toContainText('1 hari tercatat')
+    // Nota asli bertanggal tetap ada di panel Nota Kasir POS; tiga nota contoh hilang
+    await page.getByRole('button', { name: 'Kasir POS', exact: true }).click()
+    await expect(page.locator('.recent-sales .daily-sale-card[data-sale-id="TRX-0004"]')).toHaveCount(1)
+    await expect(page.locator('.recent-sales .daily-sale-card[data-sale-id="TRX-0001"]')).toHaveCount(0)
   })
 })
 
@@ -137,7 +142,7 @@ test.describe('Ringkasan hari ini dan data tidak tepercaya', () => {
     const external = []
     page.on('request', (request) => { if (request.url().includes('evil.example')) external.push(request.url()) })
     await seedStore(page, {
-      products: [{ id: 'p1', barcode: '8990000000010', name: 'Matcha Cup', price: 8000, stock: 24, reorderPoint: 8, active: true, image: 'https://evil.example/pixel.png' }],
+      products: [{ id: 'p1', barcode: '8990000000010', name: 'Matcha Cup', price: 8000, stock: 24, active: true, image: 'https://evil.example/pixel.png' }],
     })
     await page.goto('http://127.0.0.1:4173')
     const style = await page.locator('.product-tile').filter({ hasText: 'Matcha Cup' }).locator('.product-image').getAttribute('style')

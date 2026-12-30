@@ -78,6 +78,7 @@ test('Comprehensive E2E interactive walkthrough across all features', async ({ p
   console.log('4. Navigating to Pengaturan...')
   await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
   await expect(page.locator('.settings-page')).toBeVisible()
+  await page.locator('.settings-advanced > summary').click()
 
   console.log('   - Verifying 7-Day Rolling Backup slots in Settings...')
   const backupBox = page.locator('.backup-rotation-box')

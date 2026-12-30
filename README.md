@@ -43,7 +43,7 @@ Aplikasi dirancang untuk bekerja secara lokal (offline-first) dengan keandalan d
 - **Dual Mode Tampilan**: Mode Grid Kartu (dengan pratinjau gambar) dan Mode Tabel Ringkas untuk pemantauan stok massal.
 - **Pengurutan Fleksibel**: Urutkan berdasarkan Pembeli Terbanyak, Unit Terjual, Stok Tertinggi/Terendah, Nama Produk, Harga Jual, serta Status Produk Aktif/Nonaktif.
 - **Penyesuaian Stok (Stock Opname)**: Catat kulakan stok masuk, barang rusak/kedaluwarsa, atau penyesuaian fisik opname dengan riwayat pencatatan.
-- **Peringatan Reorder Point**: Penanda visual otomatis saat stok produk menyentuh atau berada di bawah batas minimum pemesanan kembali (*reorder threshold*).
+- **Katalog Produk & Penyesuaian Stok**: Tambah/edit produk, atur harga, sesuaikan stok masuk/keluar, dan nonaktifkan atau hapus produk.
 - **Generator Barcode EAN-13**: Pembuatan barcode standar EAN-13 otomatis yang valid, dilengkapi lembar cetak stiker barcode siap tempel.
 - **Optimalisasi Foto Produk**: Unggah gambar (PNG/JPG/WebP) dengan kompresi otomatis di sisi browser tanpa membebani memori penyimpanan.
 

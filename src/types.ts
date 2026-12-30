@@ -6,7 +6,6 @@ export type Product = {
   name: string
   price: number
   stock: number
-  reorderPoint: number
   active: boolean
   image?: string
 }
@@ -71,6 +70,37 @@ export type AiMessage = {
   streaming?: boolean
 }
 
+export type NetworkMode = 'local' | 'host' | 'client'
+
+export type NetworkConfig = {
+  mode: NetworkMode
+  remoteUrl: string
+}
+
+export type ServerNetworkStatus = {
+  ok: boolean
+  isLocalClient: boolean
+  hostEnabled: boolean
+  tailscaleInstalled: boolean
+  tailscaleRunning: boolean
+  tailscaleIp: string
+  tailscaleIps: string[]
+  magicDns: string
+  port: number
+  tailscaleUrl: string
+  magicDnsUrl: string
+}
+
+export type NetworkActionResult = {
+  ok: boolean
+  error?: string
+  url?: string
+  rev?: number
+  config?: NetworkConfig
+  serverStatus?: ServerNetworkStatus | null
+  lastRemoteError?: string
+}
+
 declare global {
   interface Window {
     electronAPI?: {
@@ -82,6 +112,14 @@ declare global {
         filename?: string
         error?: string
       }>
+      network?: {
+        getConfig: () => Promise<NetworkActionResult>
+        setHostEnabled: (enabled: boolean) => Promise<NetworkActionResult>
+        testRemote: (rawUrl: string) => Promise<NetworkActionResult>
+        connectRemote: (rawUrl: string) => Promise<NetworkActionResult>
+        switchToLocal: () => Promise<NetworkActionResult>
+        retryRemote: () => Promise<NetworkActionResult>
+      }
     }
   }
 }

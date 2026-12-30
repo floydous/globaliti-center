@@ -174,7 +174,11 @@ test.describe('Penjualan Harian', () => {
     await page.locator('.date-range-trigger').click()
     await dragDays(page, '2025-03-20', '2025-03-20')
     await page.keyboard.press('Escape')
-    await page.locator('.daily-sales').getByRole('button', { name: 'Cetak Laporan' }).click()
+    await page.locator('.daily-sales').getByRole('button', { name: 'Cetak Laporan Penjualan' }).click()
+    const previewModal = page.getByRole('dialog', { name: 'Pratinjau Laporan Penjualan Harian' })
+    await expect(previewModal).toBeVisible()
+    await expect(previewModal.getByRole('button', { name: 'Unduh (PDF)' })).toBeVisible()
+    await previewModal.getByRole('button', { name: 'Cetak Dokumen' }).click()
 
     const printed = await page.evaluate(() => window.__printed)
     expect(printed.printing).toBe(true)
@@ -197,20 +201,14 @@ test.describe('Penjualan Harian', () => {
     await expect(page.locator('.formal-report-print-target')).toBeVisible()
   })
 
-  test('membatalkan item pembelian mengembalikan stok dan mengurangi kas/pendapatan', async ({ page }) => {
+  test('membatalkan item pembelian dari panel Nota di Kasir POS mengembalikan stok dan mengurangi kas/pendapatan', async ({ page }) => {
     await seedStore(page)
-    await openDaily(page)
+    await page.goto('http://127.0.0.1:4173')
 
-    // Buka filter Semua untuk melihat transaksi historis 20 Maret 2025
-    await page.getByRole('button', { name: 'Semua', exact: true }).click()
-
-    // Buka 20 Maret 2025 yang memiliki TRX-0002
-    await page.getByRole('button', { name: /20 Maret 2025/ }).click()
-
-    const trx2 = page.locator('.daily-sale-card', { hasText: 'TRX-0002' })
+    const trx2 = page.locator('.recent-sales .daily-sale-card[data-sale-id="TRX-0002"]')
     await trx2.locator('.daily-sale-summary').click()
 
-    // Batalkan Matcha Cup
+    // Batalkan Matcha Cup langsung dari Kasir POS
     const matchaEntry = trx2.locator('.daily-sale-item-entry', { hasText: 'Matcha Cup' })
     await matchaEntry.locator('.daily-sale-cancel-btn').click()
 
@@ -229,6 +227,11 @@ test.describe('Penjualan Harian', () => {
 
     // TRX-0002 masih ada karena masih memiliki sisa item
     await expect(trx2).toBeVisible()
+
+    // Verifikasi pendapatan di Penjualan Harian ikut berkurang
+    await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
+    await page.locator('.sidebar-subnav').getByRole('button', { name: 'Penjualan Harian' }).click()
+    await page.getByRole('button', { name: 'Semua', exact: true }).click()
     const daySection = page.locator('.daily-day', { hasText: '20 Maret 2025' })
     await expect(daySection.locator('.daily-revenue')).toContainText('21.000')
   })

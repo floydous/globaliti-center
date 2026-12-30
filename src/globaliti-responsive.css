@@ -63,7 +63,7 @@
     gap: 6px;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 2px 16px 2px 0;
+    padding: 4px 16px 4px 4px;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
@@ -144,6 +144,10 @@
     display: contents;
   }
 
+  .sidebar-nav-group:not(.is-active) .sidebar-subnav {
+    display: none;
+  }
+
   .app-column {
     margin-left: 0;
   }
@@ -189,15 +193,7 @@
   }
 
   .catalog-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .catalog-stat:nth-child(3) {
-    border-left: 0;
-  }
-
-  .catalog-stat:nth-child(n + 3) {
-    border-top: 1px solid var(--gc-border);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .finance-grid-neraca {
@@ -303,7 +299,15 @@
   }
 
   .catalog-boxes-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .barcode-row {
+    flex-wrap: wrap;
+  }
+
+  .barcode-row .field-with-icon {
+    flex: 1 1 100%;
   }
 
 
@@ -389,5 +393,15 @@
 
   .catalog-box-financials {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .catalog-box-card {
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .catalog-box-image-wrap {
+    width: 64px;
+    height: 64px;
   }
 }
