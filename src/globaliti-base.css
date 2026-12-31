@@ -183,13 +183,134 @@ b {
   font-size: 0.9em;
 }
 
+/* Semantic inline feedback alerts (shared across settings, dialogs, and views) */
+.gc-alert {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--gc-border);
+  border-radius: var(--gc-radius-sm);
+  background: var(--gc-surface-strong);
+  color: var(--gc-text);
+  font-size: var(--gc-fs-small);
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.gc-alert svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.gc-alert.is-block {
+  display: flex;
+  width: 100%;
+}
+
+.gc-alert.is-error {
+  border-color: #f2b4b7;
+  background: var(--gc-danger-soft);
+  color: #8f1a1f;
+}
+
+.gc-alert.is-error svg {
+  color: var(--gc-danger);
+}
+
+.gc-alert.is-warning {
+  border-color: #f3cf87;
+  background: var(--gc-warning-soft);
+  color: var(--gc-warning);
+}
+
+.gc-alert.is-warning svg {
+  color: #b45309;
+}
+
+.gc-alert.is-success {
+  border-color: #b8e3cd;
+  background: var(--gc-positive-soft);
+  color: #165e3b;
+}
+
+.gc-alert.is-success svg {
+  color: var(--gc-positive);
+}
+
+.gc-alert.is-info {
+  border-color: #b9d7e0;
+  background: var(--gc-info-soft);
+  color: var(--gc-info);
+}
+
+.gc-alert.is-info svg {
+  color: var(--gc-info);
+}
+
+/* Shared entrance keyframes */
+@keyframes gc-view-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes gc-alert-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes gc-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes gc-pop-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.985;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@keyframes gc-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gc-alert {
+    animation: gc-alert-in 180ms var(--gc-ease-spring) both;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
   }
 }

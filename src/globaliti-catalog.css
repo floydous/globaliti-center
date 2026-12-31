@@ -590,6 +590,7 @@
 .status-pill {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   padding: 2px 7px;
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-xs);
@@ -598,6 +599,10 @@
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.status-pill svg {
+  flex-shrink: 0;
 }
 
 .status-pill.live {
@@ -624,6 +629,12 @@
   color: var(--gc-warning);
 }
 
+.status-pill.error {
+  border-color: #f2b4b7;
+  background: var(--gc-danger-soft);
+  color: #8f1a1f;
+}
+
 /* ===== Modals: unified calm shell across the entire app ===== */
 
 .modal-backdrop-globaliti {
@@ -637,7 +648,6 @@
   overscroll-behavior: contain;
   background: rgba(18, 23, 28, 0.44);
   backdrop-filter: blur(3px);
-  animation: gc-fade-in 160ms var(--gc-ease-smooth) both;
 }
 
 .form-modal {
@@ -653,7 +663,16 @@
   border-radius: 12px;
   background: var(--gc-surface);
   box-shadow: 0 24px 56px rgba(18, 23, 28, 0.16), 0 4px 12px rgba(18, 23, 28, 0.06);
-  animation: gc-pop-in 200ms var(--gc-ease-spring) both;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modal-backdrop-globaliti {
+    animation: gc-fade-in 160ms var(--gc-ease-smooth) both;
+  }
+
+  .form-modal {
+    animation: gc-pop-in 220ms var(--gc-ease-spring) both;
+  }
 }
 
 .wide-modal {
@@ -1293,9 +1312,20 @@
 
 .stock-modal .stock-summary-error {
   margin: -10px 0 0;
-  color: var(--gc-danger);
+  padding: 8px 10px;
+  border: 1px solid #f2b4b7;
+  border-radius: var(--gc-radius-sm);
+  background: var(--gc-danger-soft);
+  color: #8f1a1f;
   font-size: 12.5px;
+  font-weight: 500;
   line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stock-modal .stock-summary-error {
+    animation: gc-alert-in 180ms var(--gc-ease-spring) both;
+  }
 }
 
 .stock-modal .stock-modal-footer {

@@ -4,6 +4,9 @@ const BASE_URL = 'http://127.0.0.1:4173/'
 
 test.describe('Responsiveness & zoom regressions', () => {
   test('Asisten AI composer stays visible without outer overflow across 0.5x–2.0x zoom', async ({ page }) => {
+    await page.route('**/api/groq-key', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ configured: true, masked: 'gsk_...test' }) })
+    )
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(BASE_URL, { waitUntil: 'networkidle' })
     await page.locator('.sidebar').getByRole('button', { name: 'Asisten AI', exact: true }).click()
@@ -64,6 +67,9 @@ test.describe('Responsiveness & zoom regressions', () => {
     ]
 
     for (const vp of viewports) {
+      await page.route('**/api/groq-key', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ configured: true, masked: 'gsk_...test' }) })
+      )
       await page.setViewportSize(vp)
       await page.goto(BASE_URL, { waitUntil: 'networkidle' })
       const isMobile = vp.width <= 940

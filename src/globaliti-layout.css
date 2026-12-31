@@ -439,6 +439,16 @@
   background: var(--gc-surface);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .pos-layout,
+  .catalog-page,
+  .print-page,
+  .finance-page,
+  .settings-page {
+    animation: gc-view-in 240ms var(--gc-ease-spring) both;
+  }
+}
+
 .pos-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;

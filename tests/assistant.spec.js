@@ -203,3 +203,37 @@ test('user messages hide avatar/username, show time only, and reveal copy/edit o
   await expect(page.locator('.ai-message-bubble.user-side')).toHaveCount(0)
   await expect(page.locator('.notice-modal-dialog')).toHaveCount(0)
 })
+
+test('full-page Asisten AI stays inactive when Groq API key is not configured', async ({ page }) => {
+  const chatRequests = []
+  await page.route('**/api/groq-key', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ configured: false, masked: '' }) })
+  )
+  await page.route('**/api/groq/chat', (route) => {
+    chatRequests.push(route.request().url())
+    return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { message: 'Missing key' } }) })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('http://127.0.0.1:4173')
+
+  // Floating launcher stays disabled
+  await expect(page.getByRole('button', { name: 'Buka asisten Globaliti', exact: true })).toBeDisabled()
+
+  // Full-page Asisten AI shows centered disabled state with no greeting or composer
+  await page.locator('.sidebar').getByRole('button', { name: 'Asisten AI', exact: true }).click()
+  const notice = page.locator('#ai-groq-disabled-notice')
+  await expect(notice).toBeVisible()
+  await expect(notice).toContainText('Asisten AI Belum Aktif')
+  await expect(page.locator('.ai-messages-list')).toHaveCount(0)
+  await expect(page.getByText('Halo! Saya Asisten Globaliti')).toHaveCount(0)
+  await expect(page.locator('.ai-quick-prompt')).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Pesan untuk asisten' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Kirim', exact: true })).toHaveCount(0)
+  expect(chatRequests).toEqual([])
+
+  // Action button routes straight to Pengaturan with Advanced Settings expanded
+  await page.getByRole('button', { name: 'Buka Pengaturan', exact: true }).click()
+  await expect(page.locator('.topbar-globaliti h1')).toHaveText('Pengaturan')
+  await expect(page.locator('.settings-advanced')).toHaveAttribute('open', '')
+})

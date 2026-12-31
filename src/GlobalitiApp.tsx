@@ -9,6 +9,7 @@ import {
   CaretLineRight,
   CaretRight,
   Check,
+  CheckCircle,
   Cube,
   FileText,
   GearSix,
@@ -29,6 +30,8 @@ import {
   Sparkle,
   Trash,
   Wallet,
+  Warning,
+  WarningCircle,
   X,
 } from '@phosphor-icons/react'
 import type { Product, Sale, SaleItem } from './types'
@@ -304,6 +307,7 @@ function GlobalitiApp() {
   const [expenses, setExpenses] = useState<Expense[]>(restored.data.expenses ?? initialExpenses)
   const [aiMessages, setAiMessages] = useState<AiMessage[]>(restored.data.aiMessages ?? [defaultAiWelcomeMessage])
   const [groqEnabled, setGroqEnabled] = useState(false)
+  const [openAdvancedSeq, setOpenAdvancedSeq] = useState(0)
   useEffect(() => {
     fetchGroqKeyStatus().then((status) => setGroqEnabled(status.configured))
   }, [])
@@ -1711,7 +1715,7 @@ function GlobalitiApp() {
             <h1>{view === 'pos' ? 'Kasir Toko' : view === 'products' ? 'Katalog & Stok' : view === 'finance' ? 'Laporan Keuangan' : view === 'ai' ? 'Asisten AI' : 'Pengaturan'}</h1>
           </div>
           <div className="topbar-actions">
-            {view === 'ai' && (
+            {view === 'ai' && groqEnabled && (
               <button
                 type="button"
                 className="topbar-action-btn"
@@ -2094,6 +2098,10 @@ function GlobalitiApp() {
               onRecordExpense={handleAiRecordExpense}
               onUpdatePrice={handleAiUpdatePrice}
               onAddProduct={handleAiAddProduct}
+              onOpenSettings={() => {
+                setView('settings')
+                setOpenAdvancedSeq((n) => n + 1)
+              }}
             />
           )}
 
@@ -2108,6 +2116,7 @@ function GlobalitiApp() {
               expenseCount={expenses.length}
               zoomFactor={zoomFactor}
               onSetZoom={setZoomFactor}
+              openAdvancedSignal={openAdvancedSeq}
               onProfileSaved={(next) => {
                 setProfile(next)
                 if (serverOnlineRef.current) {
@@ -2542,51 +2551,60 @@ function GlobalitiApp() {
         </div>
       )}
 
-      {notice && (
-        <div
-          className="notice-modal-backdrop"
-          role="presentation"
-          onClick={() => setNotice('')}
-        >
+      {notice && (() => {
+        const lower = notice.toLowerCase()
+        const isError = /(gagal|tidak valid|tidak ditemukan|tidak dapat|tidak boleh|wajib|harus|sudah digunakan|sudah dihapus)/.test(lower)
+        const isWarning = !isError && /(tidak mencukupi|tersisa|dihapus|direset|dinonaktifkan|tidak ada perubahan|belum diatur|putus)/.test(lower)
+        const isSuccess = !isError && !isWarning && /(berhasil|disimpan|ditambahkan|diperbarui|dicatat|selesai)/.test(lower)
+        const tone = isError ? 'error' : isWarning ? 'warning' : isSuccess ? 'success' : 'info'
+        const title = isError ? 'Terjadi Kesalahan' : isWarning ? 'Perhatian' : isSuccess ? 'Berhasil' : 'Pemberitahuan'
+        const Icon = isError ? WarningCircle : isWarning ? Warning : isSuccess ? CheckCircle : Info
+        return (
           <div
-            className="notice-modal-dialog notice-toast"
-            role="status"
-            aria-live="polite"
-            aria-label="Pemberitahuan Sistem"
-            onClick={(event) => event.stopPropagation()}
+            className="notice-modal-backdrop"
+            role="presentation"
+            onClick={() => setNotice('')}
           >
-            <button
-              type="button"
-              className="notice-modal-close-icon"
-              aria-label="Tutup pemberitahuan"
-              onClick={() => setNotice('')}
+            <div
+              className={`notice-modal-dialog notice-toast is-${tone}`}
+              role={isError || isWarning ? 'alertdialog' : 'status'}
+              aria-live={isError || isWarning ? 'assertive' : 'polite'}
+              aria-label={title}
+              onClick={(event) => event.stopPropagation()}
             >
-              <X size={16} weight="bold" />
-            </button>
-            <div className="notice-modal-body">
-              <div className="notice-icon-circle">
-                <Info size={22} weight="bold" />
-              </div>
-              <div className="notice-modal-text-group">
-                <h3 className="notice-modal-title">Pemberitahuan</h3>
-                <div className="notice-modal-content">
-                  {notice}
-                </div>
-              </div>
-            </div>
-            <div className="notice-modal-footer">
               <button
                 type="button"
-                className="primary-action notice-modal-btn"
+                className="notice-modal-close-icon"
+                aria-label="Tutup pemberitahuan"
                 onClick={() => setNotice('')}
-                autoFocus
               >
-                Tutup
+                <X size={16} weight="bold" />
               </button>
+              <div className="notice-modal-body">
+                <div className={`notice-icon-circle is-${tone}`}>
+                  <Icon size={22} weight="bold" aria-hidden="true" />
+                </div>
+                <div className="notice-modal-text-group">
+                  <h3 className="notice-modal-title">{title}</h3>
+                  <div className="notice-modal-content">
+                    {notice}
+                  </div>
+                </div>
+              </div>
+              <div className="notice-modal-footer">
+                <button
+                  type="button"
+                  className="primary-action notice-modal-btn"
+                  onClick={() => setNotice('')}
+                  autoFocus
+                >
+                  Tutup
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
     </div>
   )
 }

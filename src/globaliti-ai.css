@@ -23,7 +23,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 20px;
-  border-bottom: 1px solid #f5dfc1;
+  border-bottom: 1px solid #f3cf87;
   background: var(--gc-warning-soft);
   color: var(--gc-warning);
   font-size: var(--gc-fs-small);
@@ -31,19 +31,76 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .ai-engine-banner {
+    animation: gc-alert-in 180ms var(--gc-ease-spring) both;
+  }
+
   .ai-page-full {
-    animation: gc-ai-page-in 260ms var(--gc-ease-spring) both;
+    animation: gc-view-in 240ms var(--gc-ease-spring) both;
   }
 }
 
-@keyframes gc-ai-page-in {
-  from {
-    opacity: 0;
-    translate: 0 8px;
+/* Centered, high-contrast locked state when Groq API key is missing */
+.ai-unconfigured-state {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 24px;
+  text-align: center;
+  background: var(--gc-surface);
+}
+
+.ai-unconfigured-icon {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  border: 1px solid #f3cf87;
+  border-radius: 16px;
+  background: var(--gc-warning-soft);
+  color: #b45309;
+}
+
+.ai-unconfigured-copy {
+  display: grid;
+  gap: 6px;
+  max-width: 400px;
+}
+
+.ai-unconfigured-copy h2 {
+  margin: 0;
+  color: var(--gc-text);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.ai-unconfigured-copy p {
+  margin: 0;
+  color: var(--gc-muted);
+  font-size: var(--gc-fs-body);
+  line-height: 1.55;
+}
+
+.ai-unconfigured-action {
+  margin-top: 4px;
+  height: 38px;
+  padding: 0 18px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ai-unconfigured-icon {
+    animation: gc-pop-in 280ms var(--gc-ease-spring) both;
   }
-  to {
-    opacity: 1;
-    translate: 0 0;
+
+  .ai-unconfigured-copy,
+  .ai-unconfigured-action {
+    animation: gc-view-in 280ms var(--gc-ease-spring) 40ms both;
   }
 }
 
@@ -1072,8 +1129,13 @@
   color: #ffffff;
 }
 
-.proposal-btn-apply:hover {
+.proposal-btn-apply:hover:not(:disabled) {
   background: var(--gc-signature-dark);
+}
+
+.proposal-btn-apply:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 /* Calm settled confirmation footer */

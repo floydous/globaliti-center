@@ -501,12 +501,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 20px;
-  background: #fef3c7;
-  border-bottom: 1px solid #fcd34d;
-  color: #92400e;
+  padding: 9px 20px;
+  background: var(--gc-warning-soft);
+  border-bottom: 1px solid #f3cf87;
+  color: var(--gc-warning);
   font-size: 13px;
   font-weight: 500;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sync-banner {
+    animation: gc-alert-in 180ms var(--gc-ease-spring) both;
+  }
 }
 
 @media (max-width: 780px) {

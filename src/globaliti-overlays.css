@@ -13,7 +13,6 @@
   border-radius: 12px;
   background: var(--gc-surface);
   box-shadow: 0 24px 56px rgba(18, 23, 28, 0.16), 0 4px 12px rgba(18, 23, 28, 0.06);
-  animation: gc-pop-in 200ms var(--gc-ease-spring) both;
 }
 
 .sale-modal-head {
@@ -147,7 +146,6 @@
   background: rgba(18, 23, 28, 0.44);
   backdrop-filter: blur(3px);
   padding: 20px;
-  animation: gc-fade-in 160ms var(--gc-ease-smooth) both;
 }
 
 .notice-modal-dialog.notice-toast {
@@ -167,7 +165,6 @@
   background: var(--gc-surface);
   border: 1px solid var(--gc-border);
   box-shadow: 0 24px 56px rgba(18, 23, 28, 0.16), 0 4px 12px rgba(18, 23, 28, 0.06);
-  animation: gc-modal-in 200ms var(--gc-ease-spring) both;
 }
 
 .notice-modal-close-icon {
@@ -207,6 +204,33 @@
   background: var(--gc-signature-soft);
   color: var(--gc-signature);
   flex-shrink: 0;
+}
+
+.notice-icon-circle.is-error {
+  background: var(--gc-danger-soft);
+  color: var(--gc-danger);
+}
+
+.notice-icon-circle.is-warning {
+  background: var(--gc-warning-soft);
+  color: #b45309;
+}
+
+.notice-icon-circle.is-success {
+  background: var(--gc-positive-soft);
+  color: var(--gc-positive);
+}
+
+.notice-modal-dialog.is-error {
+  border-color: #f2b4b7;
+}
+
+.notice-modal-dialog.is-warning {
+  border-color: #f3cf87;
+}
+
+.notice-modal-dialog.is-success {
+  border-color: #b8e3cd;
 }
 
 .notice-modal-text-group {
@@ -264,43 +288,45 @@
   font-size: var(--gc-fs-small);
   font-weight: 500;
   box-shadow: 0 8px 24px rgba(18, 23, 28, 0.12);
-  animation: gc-toast-in 200ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 .storage-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   padding: 12px 20px;
-  border-bottom: 1px solid #fde68a;
+  border-bottom: 1px solid #f3cf87;
   background: var(--gc-warning-soft);
   color: var(--gc-warning);
   font-size: var(--gc-fs-small);
 }
 
 .storage-warning h1 {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: var(--gc-fs-body);
   font-weight: 600;
+  color: var(--gc-warning);
 }
 
 .storage-warning p {
   margin: 0;
 }
 
-@keyframes gc-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
+@media (prefers-reduced-motion: no-preference) {
+  .sale-modal,
+  .notice-modal-dialog.notice-toast {
+    animation: gc-pop-in 220ms var(--gc-ease-spring) both;
+  }
 
-@keyframes gc-pop-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
+  .notice-modal-backdrop {
+    animation: gc-fade-in 160ms var(--gc-ease-smooth) both;
+  }
 
-@keyframes gc-modal-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
+  .notice-toast {
+    animation: gc-toast-in 220ms var(--gc-ease-spring) both;
+  }
 
-@keyframes gc-toast-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  .storage-warning {
+    animation: gc-alert-in 180ms var(--gc-ease-spring) both;
+  }
 }

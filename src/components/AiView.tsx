@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Check,
   Copy,
+  Key,
   Keyboard,
   Lightning,
   Package,
@@ -56,6 +57,7 @@ type AiViewProps = {
   variant?: 'page' | 'floating'
   paymentHotkeys?: PaymentHotkeys
   onUpdatePaymentHotkeys?: (hotkeys: PaymentHotkeys) => boolean | void
+  onOpenSettings?: () => void
 }
 
 const formatRupiah = (value: number) =>
@@ -83,6 +85,7 @@ export default function AiView({
   variant = 'page',
   paymentHotkeys,
   onUpdatePaymentHotkeys,
+  onOpenSettings,
 }: AiViewProps) {
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
@@ -96,6 +99,10 @@ export default function AiView({
 
   useEffect(() => {
     setEngineError(null)
+    if (!groqEnabled) {
+      setEditingId(null)
+      setEditDraft('')
+    }
   }, [groqEnabled])
   useEffect(() => {
     if (!editingId) return
@@ -865,12 +872,9 @@ Use a fenced \`\`\`action JSON block ONLY when requesting a change; omit it for 
   ): Promise<{ text: string; action?: AiAction; actions?: AiAction[] }> => {
     // Kunci Groq tidak pernah menyentuh browser. Browser hanya memanggil
     // proxy lokal yang menambahkan kunci dari file mesin ini.
+    // Saat kunci API Groq belum diatur, Asisten AI tidak boleh berjalan sama sekali.
     if (!groqEnabled) {
-      const localResult = processQuery(userText, history)
-      if (onStreamChunk && localResult.text) {
-        onStreamChunk(localResult.text)
-      }
-      return localResult
+      return { text: 'Kunci API Groq belum diatur. Atur di Pengaturan untuk mengaktifkan Asisten AI.' }
     }
 
     // Siapkan ringkasan operasional aktual dengan rumus yang sama seperti Laporan Laba Rugi
@@ -1456,6 +1460,7 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
   }
 
   const handleSend = async (overrideText?: string) => {
+    if (!groqEnabled) return
     const raw = typeof overrideText === 'string' ? overrideText : input
     if (!raw.trim() || loading) return
 
@@ -1539,7 +1544,7 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
   }
 
   const startEditMessage = (msg: AiMessage) => {
-    if (loading) return
+    if (!groqEnabled || loading) return
     setEditingId(msg.id)
     setEditDraft(msg.text)
   }
@@ -1550,6 +1555,10 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
   }
 
   const submitEditMessage = async (msgId: string) => {
+    if (!groqEnabled) {
+      cancelEditMessage()
+      return
+    }
     const trimmed = editDraft.trim()
     if (!trimmed || loading) return
     const targetIdx = messages.findIndex((m) => m.id === msgId)
@@ -1643,11 +1652,13 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
   }
 
   const handleApplyAction = (msgId: string, action: AiAction) => {
+    if (!groqEnabled) return
     if (!runActionCallback(action)) return
     commitActionStatus(msgId, [action.id], 'applied')
   }
 
   const handleApplyAllActions = (msgId: string, actions: AiAction[]) => {
+    if (!groqEnabled) return
     const appliedIds: string[] = []
     for (const action of actions) {
       if (action.status !== 'pending') continue
@@ -1668,7 +1679,7 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
     if (ids.length > 0) commitActionStatus(msgId, ids, 'rejected')
   }
 
-  const showQuickPrompts = variant === 'page' && !loading && messages.length <= 1
+  const showQuickPrompts = variant === 'page' && groqEnabled && !loading && messages.length <= 1
 
   const renderActionDetails = (action: AiAction) => {
     if (action.action === 'record_sale' && Array.isArray(action.params.items) && action.params.items.length > 0) {
@@ -1794,9 +1805,30 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
     return null
   }
 
+  if (variant === 'page' && !groqEnabled) {
+    return (
+      <section className="ai-page ai-page-full">
+        <div id="ai-groq-disabled-notice" className="ai-unconfigured-state" role="status">
+          <div className="ai-unconfigured-icon" aria-hidden="true">
+            <Key size={28} weight="duotone" />
+          </div>
+          <div className="ai-unconfigured-copy">
+            <h2>Asisten AI Belum Aktif</h2>
+            <p>Masukkan kunci API Groq di Pengaturan untuk mulai bertanya tentang stok, penjualan, dan laporan toko.</p>
+          </div>
+          {onOpenSettings && (
+            <button type="button" className="primary-action ai-unconfigured-action" onClick={onOpenSettings}>
+              Buka Pengaturan
+            </button>
+          )}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <section className={`ai-page ${variant === 'floating' ? 'ai-floating' : 'ai-page-full'}`}>
-      {variant === 'page' && engineError && (
+      {variant === 'page' && groqEnabled && engineError && (
         <div className="ai-engine-banner" role="status" title={engineError}>
           <Warning size={14} weight="bold" aria-hidden="true" />
           <span>Mode lokal sementara (layanan AI tidak merespons)</span>
@@ -1896,7 +1928,7 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
                               className="ai-msg-action-btn"
                               aria-label="Edit pesan"
                               title="Edit pesan"
-                              disabled={loading}
+                              disabled={!groqEnabled || loading}
                               onClick={() => startEditMessage(msg)}
                             >
                               <PencilSimple size={13} aria-hidden="true" />
@@ -1931,6 +1963,7 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
                               <button
                                 type="button"
                                 className="proposal-btn-apply batch-apply-btn"
+                                disabled={!groqEnabled}
                                 onClick={() => handleApplyAllActions(msg.id, msgActions)}
                               >
                                 <Check size={13} weight="bold" aria-hidden="true" />
@@ -1992,6 +2025,7 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
                                   <button
                                     type="button"
                                     className="proposal-btn-apply"
+                                    disabled={!groqEnabled}
                                     onClick={() => handleApplyAction(msg.id, action)}
                                   >
                                     <Check size={14} weight="bold" aria-hidden="true" />
@@ -2043,18 +2077,20 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
         </div>
 
         <div className="ai-composer-wrap">
-          <div className="ai-input-bar">
+          <div className={`ai-input-bar${!groqEnabled ? ' is-disabled' : ''}`}>
             <textarea
               rows={1}
               aria-label="Pesan untuk asisten"
-              placeholder="Tanya tentang toko..."
+              aria-describedby={!groqEnabled ? 'ai-groq-disabled-notice' : undefined}
+              placeholder={groqEnabled ? 'Tanya tentang toko...' : 'Atur kunci API Groq di Pengaturan untuk mulai chat...'}
               maxLength={MAX_USER_INPUT_CHARS}
+              disabled={!groqEnabled || loading}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
-                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                  if (!groqEnabled || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
                   void handleSend()
                 }
               }}
@@ -2062,14 +2098,14 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
             <button
               type="button"
               className="ai-send-btn"
-              disabled={!input.trim() || loading}
+              disabled={!groqEnabled || !input.trim() || loading}
               onClick={() => void handleSend()}
             >
               <PaperPlaneTilt size={15} weight="bold" aria-hidden="true" />
               <span>Kirim</span>
             </button>
           </div>
-          {variant === 'page' && (
+          {variant === 'page' && groqEnabled && (
             <p className="ai-composer-hint">
               Tekan <kbd>Enter</kbd> untuk mengirim · <kbd>Shift</kbd> + <kbd>Enter</kbd> untuk baris baru · Periksa setiap kartu konfirmasi sebelum menerapkan.
             </p>

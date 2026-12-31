@@ -25,6 +25,7 @@ type SettingsViewProps = {
   expenseCount?: number
   zoomFactor?: number
   onSetZoom?: (zoom: number) => void
+  openAdvancedSignal?: number
 }
 
 type ProfileDraft = Record<keyof BusinessProfile, string>
@@ -59,6 +60,7 @@ export default function SettingsView({
   expenseCount,
   zoomFactor,
   onSetZoom,
+  openAdvancedSignal = 0,
 }: SettingsViewProps) {
   const [apiKey, setApiKey] = useState('')
   const [maskedKey, setMaskedKey] = useState('')
@@ -68,10 +70,11 @@ export default function SettingsView({
   const [savedNotice, setSavedNotice] = useState(false)
   const [groqSavedNotice, setGroqSavedNotice] = useState(false)
   const [testingKey, setTestingKey] = useState(false)
-  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const [testResult, setTestResult] = useState<{ ok: boolean; tone?: 'success' | 'error' | 'warning'; message: string } | null>(null)
   const [backupData, setBackupData] = useState<BackupListResult | null>(null)
   const [runningBackup, setRunningBackup] = useState(false)
-  const [backupNotice, setBackupNotice] = useState('')
+  const [backupNotice, setBackupNotice] = useState<{ ok: boolean; message: string } | null>(null)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [networkConfig, setNetworkConfig] = useState<NetworkConfig>({ mode: 'local', remoteUrl: '' })
   const [networkStatus, setNetworkStatus] = useState<ServerNetworkStatus | null>(null)
   const [remoteInput, setRemoteInput] = useState('')
@@ -83,6 +86,10 @@ export default function SettingsView({
   useEffect(() => {
     setDraft(toDraft(profile))
   }, [profile])
+
+  useEffect(() => {
+    if (openAdvancedSignal > 0) setAdvancedOpen(true)
+  }, [openAdvancedSignal])
 
   useEffect(() => {
     fetchGroqKeyStatus().then((status) => {
@@ -177,26 +184,26 @@ export default function SettingsView({
 
   const handleManualBackup = async () => {
     setRunningBackup(true)
-    setBackupNotice('')
+    setBackupNotice(null)
     const res = await runDailyBackup()
     if (res.ok) {
-      setBackupNotice('Cadangan hari ini berhasil dibuat!')
+      setBackupNotice({ ok: true, message: 'Cadangan hari ini berhasil dibuat!' })
       const fresh = await fetchBackupList()
       if (fresh) setBackupData(fresh)
     } else {
-      setBackupNotice('Gagal membuat cadangan harian.')
+      setBackupNotice({ ok: false, message: 'Gagal membuat cadangan harian.' })
     }
     setRunningBackup(false)
-    setTimeout(() => setBackupNotice(''), 3000)
+    setTimeout(() => setBackupNotice(null), 3500)
   }
 
   const handleDownloadSqlite = async (url: string, fallbackFilename: string) => {
-    setBackupNotice('')
+    setBackupNotice(null)
     try {
       const res = await fetch(url, { headers: apiHeaders() })
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        setBackupNotice(err.error || 'Gagal mengunduh berkas database.')
+        setBackupNotice({ ok: false, message: err.error || 'Gagal mengunduh berkas database.' })
         return
       }
       const blob = await res.blob()
@@ -210,14 +217,14 @@ export default function SettingsView({
       link.click()
       setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
     } catch {
-      setBackupNotice('Gagal menghubungi server untuk mengunduh database.')
+      setBackupNotice({ ok: false, message: 'Gagal menghubungi server untuk mengunduh database.' })
     }
   }
 
   const handleTestGroq = async () => {
     const key = apiKey.trim()
     if (!key) {
-      setTestResult({ ok: false, message: 'Harap masukkan kunci API terlebih dahulu.' })
+      setTestResult({ ok: false, tone: 'warning', message: 'Harap masukkan kunci API terlebih dahulu.' })
       return
     }
     setTestingKey(true)
@@ -227,7 +234,7 @@ export default function SettingsView({
     setApiToken(accessToken)
     const result = await testGroqKey(key)
     setTestingKey(false)
-    setTestResult(result)
+    setTestResult({ ...result, tone: result.ok ? 'success' : 'error' })
 
     if (result.ok) {
       const saved = await saveGroqKey(key)
@@ -259,7 +266,7 @@ export default function SettingsView({
     if (cleanKey) {
       const saved = await saveGroqKey(cleanKey)
       if (!saved.ok) {
-        setTestResult({ ok: false, message: saved.message || 'Gagal menyimpan kunci API Groq' })
+        setTestResult({ ok: false, tone: 'error', message: saved.message || 'Gagal menyimpan kunci API Groq' })
         return
       }
       setMaskedKey(saved.masked || '')
@@ -275,13 +282,13 @@ export default function SettingsView({
   const handleRemoveKey = async () => {
     const removed = await deleteGroqKey()
     if (!removed.ok) {
-      setTestResult({ ok: false, message: removed.message || 'Gagal menghapus kunci API Groq' })
+      setTestResult({ ok: false, tone: 'error', message: removed.message || 'Gagal menghapus kunci API Groq' })
       return
     }
     setMaskedKey('')
     setApiKey('')
     onGroqKeySaved(false)
-    setTestResult({ ok: false, message: 'Kunci API Groq dihapus. Asisten AI dinonaktifkan.' })
+    setTestResult({ ok: false, tone: 'warning', message: 'Kunci API Groq dihapus. Asisten AI dinonaktifkan.' })
   }
 
   return (
@@ -320,8 +327,9 @@ export default function SettingsView({
                   <Check size={15} weight="bold" /> Simpan Pengaturan
                 </button>
                 {savedNotice && (
-                  <span className="save-toast" role="status">
-                    <CheckCircle size={15} /> Pengaturan berhasil disimpan
+                  <span className="gc-alert is-success" role="status">
+                    <CheckCircle size={15} weight="bold" aria-hidden="true" />
+                    <span>Pengaturan berhasil disimpan</span>
                   </span>
                 )}
               </div>
@@ -369,7 +377,11 @@ export default function SettingsView({
         </div>
 
         {/* Collapsible Advanced Settings */}
-        <details className="settings-advanced">
+        <details
+          className="settings-advanced"
+          open={advancedOpen}
+          onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}
+        >
           <summary className="settings-advanced-summary">
             <CaretRight className="settings-advanced-caret" size={16} weight="bold" aria-hidden="true" />
             <span className="settings-advanced-heading">
@@ -462,10 +474,13 @@ export default function SettingsView({
                                 </button>
                               </div>
                             ) : (
-                              <p className="settings-warning">
-                                {networkStatus.tailscaleInstalled
-                                  ? 'Tailscale belum terhubung.'
-                                  : 'Tailscale belum terpasang.'}
+                              <p className="gc-alert is-warning is-block" role="status">
+                                <Warning size={15} weight="bold" aria-hidden="true" />
+                                <span>
+                                  {networkStatus.tailscaleInstalled
+                                    ? 'Tailscale belum terhubung.'
+                                    : 'Tailscale belum terpasang.'}
+                                </span>
                               </p>
                             )}
                             {networkStatus.magicDnsUrl && (
@@ -520,9 +535,9 @@ export default function SettingsView({
                 ) : null}
 
                 {networkFeedback && (
-                  <p className={networkFeedback.ok ? 'save-toast' : 'settings-warning'} role={networkFeedback.ok ? 'status' : 'alert'}>
-                    {networkFeedback.ok ? <CheckCircle size={15} /> : <WarningCircle size={15} />}
-                    {networkFeedback.message}
+                  <p className={`gc-alert is-block ${networkFeedback.ok ? 'is-success' : 'is-error'}`} role={networkFeedback.ok ? 'status' : 'alert'}>
+                    {networkFeedback.ok ? <CheckCircle size={15} weight="bold" aria-hidden="true" /> : <WarningCircle size={15} weight="bold" aria-hidden="true" />}
+                    <span>{networkFeedback.message}</span>
                   </p>
                 )}
               </div>
@@ -556,7 +571,12 @@ export default function SettingsView({
                     Unduh SQLite
                   </button>
                 </div>
-                {backupNotice && <span className="save-toast" role="status">{backupNotice}</span>}
+                {backupNotice && (
+                  <p className={`gc-alert is-block ${backupNotice.ok ? 'is-success' : 'is-error'}`} role={backupNotice.ok ? 'status' : 'alert'}>
+                    {backupNotice.ok ? <CheckCircle size={15} weight="bold" aria-hidden="true" /> : <WarningCircle size={15} weight="bold" aria-hidden="true" />}
+                    <span>{backupNotice.message}</span>
+                  </p>
+                )}
 
                 {backupData && backupData.slots && (
                   <div className="backup-rotation-box" aria-label="Cadangan bergulir 7 hari">
@@ -632,7 +652,12 @@ export default function SettingsView({
                     />
                   </label>
                 </div>
-                {serverNotice && <p className="settings-warning" role="alert">{serverNotice}</p>}
+                {serverNotice && (
+                  <p className="gc-alert is-warning is-block" role="alert">
+                    <Warning size={15} weight="bold" aria-hidden="true" />
+                    <span>{serverNotice}</span>
+                  </p>
+                )}
                 <div className="settings-actions-row">
                   <button type="submit" className="primary-action">
                     <Check size={15} weight="bold" /> Simpan
@@ -655,17 +680,33 @@ export default function SettingsView({
                     </button>
                   )}
                   {groqSavedNotice && (
-                    <span className="save-toast" role="status">
-                      <CheckCircle size={15} /> Disimpan
-                    </span>
-                  )}
-                  {testResult && (
-                    <span className={`status-pill ${testResult.ok ? 'live' : 'paused'}`}>
-                      {testResult.ok ? <CheckCircle size={13} /> : <WarningCircle size={13} />}
-                      {testResult.message}
+                    <span className="gc-alert is-success" role="status">
+                      <CheckCircle size={15} weight="bold" aria-hidden="true" />
+                      <span>Disimpan</span>
                     </span>
                   )}
                 </div>
+                {testResult && (
+                  <p
+                    className={`gc-alert is-block ${
+                      testResult.tone === 'success'
+                        ? 'is-success'
+                        : testResult.tone === 'warning'
+                        ? 'is-warning'
+                        : 'is-error'
+                    }`}
+                    role={testResult.ok ? 'status' : 'alert'}
+                  >
+                    {testResult.tone === 'success' ? (
+                      <CheckCircle size={16} weight="bold" aria-hidden="true" />
+                    ) : testResult.tone === 'warning' ? (
+                      <Warning size={16} weight="bold" aria-hidden="true" />
+                    ) : (
+                      <WarningCircle size={16} weight="bold" aria-hidden="true" />
+                    )}
+                    <span>{testResult.message}</span>
+                  </p>
+                )}
               </div>
             </form>
 
