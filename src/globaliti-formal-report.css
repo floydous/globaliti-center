@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FORMAL FINANCIAL REPORT (SAK EMKM) - STYLES & PRINT SPECIFICATIONS
+   FORMAL FINANCIAL REPORT - STYLES & PRINT SPECIFICATIONS
    ========================================================================== */
 
 /* Screen default: Printable container is hidden on screen */
@@ -192,16 +192,8 @@
   font-weight: 800;
   text-transform: uppercase;
   text-decoration: underline;
-  margin: 0 0 3px;
+  margin: 0 0 4px;
   color: #000000;
-}
-
-.formal-doc-subtitle {
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  margin: 0 0 3px;
-  color: #222222;
 }
 
 .formal-doc-period {

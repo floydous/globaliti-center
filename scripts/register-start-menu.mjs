@@ -50,7 +50,7 @@ if (fs.existsSync(releaseExe)) {
 
 const iconPath = path.join(rootDir, 'build', 'icon.ico')
 const workingDir = rootDir
-const description = 'Sistem Kasir POS & Laporan Keuangan SAK EMKM Globaliti Creative Center'
+const description = 'Sistem Kasir POS & Laporan Keuangan Globaliti Creative Center'
 
 const psScript = `
 $wsh = New-Object -ComObject WScript.Shell

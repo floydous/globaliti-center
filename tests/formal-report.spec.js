@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-test('formal financial report preview displays authentic SAK EMKM statements and signatures', async ({ page }) => {
+test('formal financial report preview displays statements and signatures', async ({ page }) => {
   await page.goto('http://127.0.0.1:4173')
   await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
 
@@ -37,7 +37,7 @@ test('formal financial report preview displays authentic SAK EMKM statements and
 
   // Check Document Title & Metadata
   await expect(modal.locator('.formal-doc-main-title')).toHaveText('LAPORAN KEUANGAN PERTANGGUNGJAWABAN')
-  await expect(modal.locator('.formal-doc-subtitle')).toContainText('SAK EMKM')
+  await expect(modal).not.toContainText('SAK EMKM')
 
   // Check Laporan Laba Rugi
   await expect(modal.locator('.formal-statement-heading h3').first()).toHaveText('I. LAPORAN LABA RUGI')

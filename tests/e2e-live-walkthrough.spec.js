@@ -58,8 +58,8 @@ test('Comprehensive E2E interactive walkthrough across all features', async ({ p
     await expect(printDialog).toHaveCount(0)
   }
 
-  // 3. Laporan Keuangan SAK EMKM
-  console.log('3. Navigating to Laporan Keuangan SAK EMKM...')
+  // 3. Laporan Keuangan
+  console.log('3. Navigating to Laporan Keuangan...')
   await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
   await expect(page.locator('.finance-page')).toBeVisible()
 

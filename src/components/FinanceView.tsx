@@ -139,7 +139,7 @@ export default function FinanceView({
     [filteredExpenses]
   )
 
-  // Neraca / Posisi Keuangan SAK EMKM
+  // Neraca / Posisi Keuangan
   const inventoryValue = useMemo(
     () => products.reduce((sum, p) => sum + p.stock * estimateCost(p.price, ratio), 0),
     [products, ratio]
@@ -171,7 +171,7 @@ export default function FinanceView({
     if (window.electronAPI?.downloadPdf) {
       setIsDownloadingPdf(true)
       try {
-        const defaultFilename = `Laporan-Keuangan-SAK-EMKM-${period.start}-${period.end}.pdf`
+        const defaultFilename = `Laporan-Keuangan-${period.start}-${period.end}.pdf`
         const res = await window.electronAPI.downloadPdf({ filename: defaultFilename })
         if (res.success && res.filename) {
           onNotify?.(`Laporan keuangan berhasil disimpan: ${res.filename}`)
@@ -193,7 +193,7 @@ export default function FinanceView({
     <section className="finance-page">
       <div className="finance-header">
         <div>
-          <h2>Laporan Keuangan SAK EMKM</h2>
+          <h2>Laporan Keuangan</h2>
           <p className="finance-sub">
             Unit Usaha {profile.unitName} - Periode {formatLongDate(period.start)} s.d. {formatLongDate(period.end)}
           </p>
@@ -250,7 +250,7 @@ export default function FinanceView({
             <div className="finance-card statement-card">
               <div className="statement-head">
                 <h3>Laporan Laba Rugi</h3>
-                <span>Standar SAK EMKM</span>
+                <span>Pendapatan & Beban</span>
               </div>
 
               <div className="statement-table">
@@ -715,7 +715,7 @@ export default function FinanceView({
                 <FileText size={20} weight="bold" />
                 <div>
                   <strong>Pratinjau Dokumen Laporan Keuangan</strong>
-                  <span>Format Standar SAK EMKM Pertanggungjawaban Sekolah</span>
+                  <span>Format Pertanggungjawaban Sekolah</span>
                 </div>
               </div>
               <div className="preview-bar-actions">

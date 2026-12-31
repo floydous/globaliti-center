@@ -1,7 +1,7 @@
 {
   "name": "Globaliti Creative Center",
   "short_name": "Globaliti POS",
-  "description": "Sistem Kasir POS & Laporan Keuangan SAK EMKM Globaliti Creative Center, SMKS TI Bali Global Denpasar",
+  "description": "Sistem Kasir POS & Laporan Keuangan Globaliti Creative Center, SMKS TI Bali Global Denpasar",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

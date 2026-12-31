@@ -307,13 +307,38 @@ function GlobalitiApp() {
     fetchGroqKeyStatus().then((status) => setGroqEnabled(status.configured))
   }, [])
 
+  const shellRef = useRef<HTMLDivElement | null>(null)
+  const sidebarRef = useRef<HTMLElement | null>(null)
+
   // Terapkan skala zoom aplikasi dan simpan ke localStorage
   useEffect(() => {
     try {
       ;(document.documentElement.style as any).zoom = String(zoomFactor)
+      document.documentElement.style.setProperty('--gc-zoom', String(zoomFactor))
       localStorage.setItem('globaliti_zoom_factor', String(zoomFactor))
     } catch {}
   }, [zoomFactor])
+
+  // Sinkronkan tinggi aktual navigasi atas pada layar sempit (menghindari overlap topbar)
+  useEffect(() => {
+    const sidebar = sidebarRef.current
+    const shell = shellRef.current
+    if (!sidebar || !shell) return
+    const syncChromeHeight = () => {
+      shell.style.setProperty('--gc-mobile-chrome-h', `${sidebar.offsetHeight}px`)
+    }
+    syncChromeHeight()
+    const observer = new ResizeObserver(syncChromeHeight)
+    observer.observe(sidebar)
+    return () => observer.disconnect()
+  }, [])
+
+  // Pastikan pill navigasi aktif terlihat di bilah horizontal mobile
+  useEffect(() => {
+    if (!window.matchMedia('(max-width: 940px)').matches) return
+    const active = sidebarRef.current?.querySelector<HTMLElement>('.nav-subitem.active, .nav-item.active')
+    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [view, financeTab])
 
   // Listener pintasan keyboard dan scroll mouse untuk zoom in/out
   useEffect(() => {
@@ -1549,9 +1574,9 @@ function GlobalitiApp() {
   }
 
   return (
-    <div className="globaliti-shell">
+    <div className="globaliti-shell" ref={shellRef}>
       {storageError && <div role="alert" className="storage-warning">{storageError}</div>}
-      <aside className="sidebar">
+      <aside className="sidebar" ref={sidebarRef}>
         <div className="brand-lockup brand-card">
           <div className="brand-tile">
             <img src="/globaliti-creative-center-icon.png" alt="Globaliti Creative Center" width={38} height={38} />
@@ -1800,9 +1825,11 @@ function GlobalitiApp() {
                     </div>
                     <div className="product-tile-copy">
                       <div><strong>{product.name}</strong></div>
-                      <b>{formatRupiah(product.price)}</b>
+                      <div className="product-tile-foot">
+                        <b>{formatRupiah(product.price)}</b>
+                        <span className="tile-add" aria-hidden="true"><Plus size={16} weight="bold" /></span>
+                      </div>
                     </div>
-                    <span className="tile-add"><Plus size={17} weight="bold" /></span>
                   </button>
                 ))}
               </div>

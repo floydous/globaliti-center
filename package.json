@@ -2,7 +2,7 @@
   "name": "globaliti-center",
   "private": true,
   "version": "1.0.0",
-  "description": "Kasir POS dan laporan keuangan SAK EMKM untuk Globaliti Creative Center, SMKS TI Bali Global Denpasar",
+  "description": "Kasir POS dan laporan keuangan untuk Globaliti Creative Center, SMKS TI Bali Global Denpasar",
   "type": "module",
   "main": "electron/main.mjs",
   "engines": {

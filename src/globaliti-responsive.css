@@ -4,20 +4,38 @@
   .pos-layout {
     grid-template-columns: minmax(0, 1fr) 320px;
   }
-
-  .product-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-
-
 }
 
 @media (max-width: 940px) {
   /* Tinggi blok chrome atas (brand + nav) pada band ini. Topbar menempel tepat di
      bawahnya, jadi judul halaman tidak pernah tertutup nav yang sticky. */
   .globaliti-shell {
-    --gc-mobile-chrome-h: 101px;
+    --gc-mobile-chrome-h: 105px;
+    display: flex;
+    flex-direction: column;
+    min-height: var(--gc-vh);
+  }
+
+  /* Kunci tinggi penuh shell pada layar mobile/tablet saat tab Asisten AI aktif */
+  .globaliti-shell:has(.ai-page-full) {
+    height: var(--gc-vh);
+    overflow: hidden;
+  }
+
+  .globaliti-shell:has(.ai-page-full) .sidebar {
+    position: static;
+    flex-shrink: 0;
+  }
+
+  .globaliti-shell:has(.ai-page-full) .app-column {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+
+  .globaliti-shell:has(.ai-page-full) .topbar-globaliti {
+    position: static;
+    flex-shrink: 0;
   }
 
   .sidebar {
@@ -38,8 +56,8 @@
   .brand-card {
     width: 100%;
     align-items: center;
-    justify-content: space-between;
-    padding: 0 0 8px;
+    justify-content: flex-start;
+    padding: 0 0 6px;
     margin-bottom: 0;
     border-bottom: 0;
   }
@@ -63,9 +81,11 @@
     gap: 6px;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 4px 16px 4px 4px;
+    padding: 4px 18px 4px 2px;
+    scroll-padding-inline: 18px;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
   }
 
   .sidebar-nav-container::-webkit-scrollbar {
@@ -103,6 +123,11 @@
     color: #ffffff;
   }
 
+  .nav-item-composite .nav-item {
+    padding-right: 12px;
+  }
+
+  .nav-item-composite .nav-expand-btn,
   .nav-expand-btn {
     display: none;
   }
@@ -149,6 +174,8 @@
   }
 
   .app-column {
+    flex: 1 0 auto;
+    min-height: 0;
     margin-left: 0;
   }
 
@@ -186,10 +213,6 @@
 
   .cart-lines {
     max-height: 320px;
-  }
-
-  .product-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .catalog-stats {
@@ -236,11 +259,6 @@
 
   .pos-metric-value {
     font-size: 22px;
-  }
-
-  .product-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
   }
 
   .scan-panel,

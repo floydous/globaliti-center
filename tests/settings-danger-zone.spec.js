@@ -42,7 +42,7 @@ test.describe('Settings Zona Berbahaya', () => {
 
     // Check Laporan Keuangan
     await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
-    await expect(page.locator('.finance-page')).toContainText('Laporan Keuangan SAK EMKM')
+    await expect(page.locator('.finance-page')).toContainText('Laporan Keuangan')
 
     // Tab Laba Rugi should show Rp 0 revenue and Rp 0 net income
     await expect(page.locator('.finance-page')).toContainText('Rp 0')

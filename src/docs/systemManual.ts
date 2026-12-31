@@ -14,7 +14,7 @@ Unit Usaha SMKS TI Bali Global Denpasar
 - Tambah Produk Baru: Klik "Tambah Produk", masukkan barcode, nama, harga jual, dan stok awal.
 - Penyesuaian Stok: Klik ikon penyesuaian pada kartu produk untuk mencatat stok masuk (kulakan), barang rusak, atau koreksi opname.
 
-## 3. Laporan Keuangan SAK EMKM
+## 3. Laporan Keuangan
 - Laba Rugi (satu langkah): Total Pendapatan dikurangi Total Beban Usaha (HPP ditambah beban operasional) langsung menghasilkan Laba atau Rugi Bersih, tanpa subtotal Laba Bruto.
 - Posisi Keuangan (Neraca): Menyajikan keseimbangan Aset Lancar (Kas, Nilai Persediaan Stok) terhadap Liabilitas dan Ekuitas Modal.
 - Penjualan Harian: rekap per hari (nota, item, pendapatan, laba kotor estimasi) dengan pemilih rentang tanggal; seret dari satu tanggal ke tanggal lain, atau klik satu tanggal untuk laporan satu hari. Tiap hari menampilkan produk terjual dengan perubahan stok awal → akhir hari.

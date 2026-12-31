@@ -44,8 +44,8 @@
   right: 8px;
   z-index: 70;
   display: flex;
-  width: min(420px, calc(100vw - 16px));
-  height: min(620px, calc(100dvh - 72px));
+  width: min(420px, calc(var(--gc-vw) - 16px));
+  height: min(620px, calc(var(--gc-vh) - 72px));
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--gc-border);
@@ -174,11 +174,11 @@
 @media (max-width: 940px) {
   .assistant-panel {
     /* Di bawah nav + topbar, bukan menutupnya. */
-    top: calc(var(--gc-mobile-chrome-h, 101px) + 48px);
+    top: calc(var(--gc-mobile-chrome-h, 105px) + 48px);
     right: 8px;
     left: 8px;
     width: auto;
-    height: min(600px, calc(100dvh - var(--gc-mobile-chrome-h, 101px) - 64px));
+    height: min(600px, calc(var(--gc-vh) - var(--gc-mobile-chrome-h, 105px) - 64px));
     transform-origin: top center;
   }
 }

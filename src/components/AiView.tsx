@@ -116,7 +116,12 @@ export default function AiView({
   }, [])
   useEffect(() => {
     const list = listRef.current
-    if (list) list.scrollTop = list.scrollHeight
+    if (!list) return
+    if (messages.length <= 1 && !loading) {
+      list.scrollTop = 0
+      return
+    }
+    list.scrollTop = list.scrollHeight
   }, [messages, loading])
 
   // Helper untuk mencocokkan kata utuh dengan batasan kata (menghindari false-positive seperti 'rak' dalam 'bicarakan')
@@ -679,7 +684,7 @@ export default function AiView({
         }
       }
       return {
-        text: 'Panduan Sistem Globaliti Creative Center:\n- **Kasir POS:** Pindai barcode dan proses pembayaran belanja es krim.\n- **Katalog & Stok:** Pendaftaran produk baru dan penyesuaian stok fisik.\n- **Laporan Keuangan:** Neraca dan Laba Rugi otomatis standar SAK EMKM.\n- **Asisten AI:** Bantuan tanya jawab stok dan usulan perubahan data aman.\n\nSilakan tanyakan fitur yang ingin Anda ketahui!',
+        text: 'Panduan Sistem Globaliti Creative Center:\n- **Kasir POS:** Pindai barcode dan proses pembayaran belanja es krim.\n- **Katalog & Stok:** Pendaftaran produk baru dan penyesuaian stok fisik.\n- **Laporan Keuangan:** Neraca dan Laba Rugi otomatis.\n- **Asisten AI:** Bantuan tanya jawab stok dan usulan perubahan data aman.\n\nSilakan tanyakan fitur yang ingin Anda ketahui!',
       }
     }
 
@@ -874,7 +879,7 @@ Use a fenced \`\`\`action JSON block ONLY when requesting a change; omit it for 
       return localResult
     }
 
-    // Siapkan ringkasan operasional aktual dengan rumus SAK EMKM yang sama seperti Laporan Laba Rugi
+    // Siapkan ringkasan operasional aktual dengan rumus yang sama seperti Laporan Laba Rugi
     const todayKey = localDateKey()
     const ratio = costRatio(profile)
     const summarizeFinance = (saleRows: Sale[], expRows: Expense[]) => {
@@ -918,7 +923,7 @@ Use a fenced \`\`\`action JSON block ONLY when requesting a change; omit it for 
     const topSellingAllSummary = summarizeTopSelling(sales)
 
     // Sertakan panduan fitur hanya saat pertanyaan relevan agar hemat token & terhindar dari limit TPM Groq
-    const needsManual = /(?:cara|panduan|bagaimana|tutorial|ajarin|fitur|menu|cetak|pdf|neraca|sak emkm|groq|pengaturan|tailscale|hotkey|barcode|opname|retur|batalkan|hapus|tambah produk)/i.test(userText)
+    const needsManual = /(?:cara|panduan|bagaimana|tutorial|ajarin|fitur|menu|cetak|pdf|neraca|groq|pengaturan|tailscale|hotkey|barcode|opname|retur|batalkan|hapus|tambah produk)/i.test(userText)
     const needsBarcodes = /(?:barcode|kode|scan|ean)/i.test(userText)
 
     const shownSales = sortedSales.slice(0, 10)

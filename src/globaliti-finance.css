@@ -1,4 +1,4 @@
-/* ===== Laporan Keuangan SAK EMKM ===== */
+/* ===== Laporan Keuangan ===== */
 
 .finance-page {
   display: flex;
@@ -732,7 +732,7 @@
   top: calc(100% + 6px);
   left: 0;
   z-index: 40;
-  width: min(308px, calc(100vw - 32px));
+  width: min(308px, calc(var(--gc-vw) - 32px));
   padding: 12px;
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius);

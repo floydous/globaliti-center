@@ -7,7 +7,7 @@
 [![SQLite](https://img.shields.io/badge/Database-SQLite_(node:sqlite)-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Playwright](https://img.shields.io/badge/Tested_with-Playwright-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev/)
 
-Aplikasi kasir (Point of Sale), manajemen inventori & katalog stok, serta pembukuan laporan keuangan berstandar **SAK EMKM** untuk unit usaha sekolah **Globaliti Creative Center, SMKS TI Bali Global Denpasar**. 
+Aplikasi kasir (Point of Sale), manajemen inventori & katalog stok, serta pembukuan laporan keuangan untuk unit usaha sekolah **Globaliti Creative Center, SMKS TI Bali Global Denpasar**. 
 
 Aplikasi dirancang untuk bekerja secara lokal (offline-first) dengan keandalan database **SQLite lokal server** (`.globaliti/store.db`), sinkronisasi instan ke browser kasir, pengamanan transaksi atomik, dan asisten AI toko berbasis Groq API.
 
@@ -18,7 +18,7 @@ Aplikasi dirancang untuk bekerja secara lokal (offline-first) dengan keandalan d
 - [Fitur Utama](#fitur-utama)
   - [1. Kasir POS (Point of Sale)](#1-kasir-pos-point-of-sale)
   - [2. Katalog Stok & Barcode](#2-katalog-stok--barcode)
-  - [3. Laporan Keuangan SAK EMKM](#3-laporan-keuangan-sak-emkm)
+  - [3. Laporan Keuangan](#3-laporan-keuangan)
   - [4. Asisten AI Toko (Groq)](#4-asisten-ai-toko-groq)
   - [5. Zona Berbahaya & Manajemen Data](#5-zona-berbahaya--manajemen-data)
 - [Arsitektur Data & Keamanan](#arsitektur-data--keamanan)
@@ -47,8 +47,8 @@ Aplikasi dirancang untuk bekerja secara lokal (offline-first) dengan keandalan d
 - **Generator Barcode EAN-13**: Pembuatan barcode standar EAN-13 otomatis yang valid, dilengkapi lembar cetak stiker barcode siap tempel.
 - **Optimalisasi Foto Produk**: Unggah gambar (PNG/JPG/WebP) dengan kompresi otomatis di sisi browser tanpa membebani memori penyimpanan.
 
-### 3. Laporan Keuangan SAK EMKM
-- **Laba Rugi Satu Langkah (*Single-Step Income Statement*)**: Menghitung Total Pendapatan Penjualan dikurangi Total Beban Usaha (Estimasi HPP + Beban Operasional) langsung menjadi Laba/Rugi Bersih tanpa subtotal laba kotor, sesuai format SAK EMKM.
+### 3. Laporan Keuangan
+- **Laba Rugi Satu Langkah (*Single-Step Income Statement*)**: Menghitung Total Pendapatan Penjualan dikurangi Total Beban Usaha (Estimasi HPP + Beban Operasional) langsung menjadi Laba/Rugi Bersih tanpa subtotal laba kotor.
 - **Laporan Posisi Keuangan (Neraca)**: Menyeimbangkan Aset Lancar (Kas & Setara Kas, Estimasi Nilai Persediaan) terhadap Liabilitas dan Ekuitas (Modal Awal + Saldo Laba Berjalan).
 - **Rekap Penjualan Harian**: Kalender pemilih rentang tanggal interaktif (seret rentang tanggal atau klik satu hari). Menyajikan rekap nota, item terjual, omzet, estimasi laba kotor, serta pergerakan stok awal ke akhir per hari.
 - **Pencatatan Beban Operasional**: Input pengeluaran operasional unit (seperti ATK, kertas, perlengkapan toko).
@@ -189,7 +189,7 @@ HOST=127.0.0.1
 
 ## Prinsip & Catatan Pembukuan
 
-1. **Format SAK EMKM Laba Rugi**:
+1. **Format Laba Rugi**:
    - Format laporan laba rugi menggunakan model **satu langkah** (*single-step*): Total Pendapatan Usaha dikurangi Beban Usaha (Estimasi HPP ditambah beban operasional) menghasilkan Laba/Rugi Bersih.
 2. **Estimasi HPP (Harga Pokok Penjualan)**:
    - Karena harga modal kulakan per batch produk es krim tidak dicatat secara individual, **HPP diestimasi 57% dari harga jual** (dapat disesuaikan di `src/lib/business.ts`). Estimasi nilai persediaan barang dagang pada neraca dihitung dengan formula rasio yang sama.
@@ -259,7 +259,7 @@ globaliti-center/
 ├── src/                        # Sumber kode aplikasi React + TypeScript
 │   ├── components/             # Komponen antarmuka (POS, Katalog, Laporan, Setting)
 │   ├── docs/                   # Panduan operasional sistem in-app (systemManual.ts)
-│   ├── lib/                    # Logika bisnis (store, SAK EMKM, barcode, HPP)
+│   ├── lib/                    # Logika bisnis (store, laporan keuangan, barcode, HPP)
 │   ├── GlobalitiApp.tsx        # Komponen utama dan perutean tampilan
 │   └── types.ts                # Definisi antarmuka TypeScript
 ├── tests/                      # Rangkaian pengujian otomatis Playwright & unit test

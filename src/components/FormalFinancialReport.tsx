@@ -63,16 +63,13 @@ export default function FormalFinancialReport({
   ))
 
   return (
-    <article className="formal-report-document" aria-label="Laporan Keuangan Formal SAK EMKM">
+    <article className="formal-report-document" aria-label="Laporan Keuangan Formal">
       {/* 1. KOP SURAT FORMAL DINAS / SEKOLAH */}
       <FormalKop profile={profile} />
 
       {/* 2. JUDUL DOKUMEN & METADATA RESMI */}
       <section className="formal-title-block">
         <h2 className="formal-doc-main-title">LAPORAN KEUANGAN PERTANGGUNGJAWABAN</h2>
-        <div className="formal-doc-subtitle">
-          STANDAR AKUNTANSI KEUANGAN ENTITAS MIKRO, KECIL, DAN MENENGAH (SAK EMKM)
-        </div>
         <div className="formal-doc-period">Periode: {formatLongDate(periodStart)} s.d. {endDate}</div>
       </section>
 
