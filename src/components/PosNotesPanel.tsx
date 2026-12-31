@@ -225,7 +225,7 @@ export default function PosNotesPanel({
               </div>
               <button
                 type="button"
-                className="icon-button"
+                className="modal-close"
                 onClick={() => setItemToCancel(null)}
                 aria-label="Tutup"
               >
@@ -247,57 +247,59 @@ export default function PosNotesPanel({
                 <div className="cancel-qty-selector">
                   <label htmlFor="cancel-qty-input">Jumlah barang yang dikembalikan:</label>
                   <div className="cancel-qty-controls">
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      disabled={activeCancel.qty <= 1}
-                      onClick={() =>
-                        setItemToCancel((curr) =>
-                          curr ? { ...curr, qty: Math.max(1, curr.qty - 1) } : null
-                        )
-                      }
-                    >
-                      -
-                    </button>
-                    <input
-                      id="cancel-qty-input"
-                      type="number"
-                      min={1}
-                      max={activeCancel.item.quantity}
-                      value={activeCancel.qty}
-                      onChange={(e) => {
-                        const val = parseInt(e.target.value, 10)
-                        if (!isNaN(val)) {
-                          const bounded = Math.max(1, Math.min(activeCancel.item.quantity, val))
-                          setItemToCancel((curr) => (curr ? { ...curr, qty: bounded } : null))
+                    <div className="cancel-qty-stepper">
+                      <button
+                        type="button"
+                        aria-label="Kurangi jumlah"
+                        disabled={activeCancel.qty <= 1}
+                        onClick={() =>
+                          setItemToCancel((curr) =>
+                            curr ? { ...curr, qty: Math.max(1, curr.qty - 1) } : null
+                          )
                         }
-                      }}
-                      className="cancel-qty-field"
-                    />
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      disabled={activeCancel.qty >= activeCancel.item.quantity}
-                      onClick={() =>
-                        setItemToCancel((curr) =>
-                          curr
-                            ? {
-                                ...curr,
-                                qty: Math.min(activeCancel.item.quantity, curr.qty + 1),
-                              }
-                            : null
-                        )
-                      }
-                    >
-                      +
-                    </button>
-                    <span className="cancel-qty-max">dari total {activeCancel.item.quantity} unit</span>
+                      >
+                        −
+                      </button>
+                      <input
+                        id="cancel-qty-input"
+                        type="number"
+                        min={1}
+                        max={activeCancel.item.quantity}
+                        value={activeCancel.qty}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10)
+                          if (!isNaN(val)) {
+                            const bounded = Math.max(1, Math.min(activeCancel.item.quantity, val))
+                            setItemToCancel((curr) => (curr ? { ...curr, qty: bounded } : null))
+                          }
+                        }}
+                        className="cancel-qty-field"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Tambah jumlah"
+                        disabled={activeCancel.qty >= activeCancel.item.quantity}
+                        onClick={() =>
+                          setItemToCancel((curr) =>
+                            curr
+                              ? {
+                                  ...curr,
+                                  qty: Math.min(activeCancel.item.quantity, curr.qty + 1),
+                                }
+                              : null
+                          )
+                        }
+                      >
+                        +
+                      </button>
+                    </div>
+                    <span className="cancel-qty-max">dari {activeCancel.item.quantity} unit</span>
                   </div>
                 </div>
               )}
 
               <div className="cancel-impact-box">
-                <div className="cancel-impact-title">Dampak pembatalan:</div>
+                <div className="cancel-impact-title">Dampak pembatalan</div>
                 <ul className="cancel-impact-list">
                   <li>
                     Stok <strong>{productName(activeCancel.item.productId)}</strong> akan bertambah:{' '}
@@ -330,7 +332,7 @@ export default function PosNotesPanel({
               </button>
               <button
                 type="button"
-                className="danger-button modal-danger"
+                className="primary-action danger-action"
                 onClick={() => {
                   onCancelSaleItem(
                     activeCancel.sale.id,

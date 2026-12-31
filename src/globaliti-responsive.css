@@ -404,4 +404,18 @@
     width: 64px;
     height: 64px;
   }
+
+  .form-modal,
+  .sale-modal {
+    padding: 20px;
+    gap: 16px;
+  }
+
+  .modal-footer {
+    flex-wrap: wrap;
+  }
+
+  .modal-backdrop-globaliti {
+    padding: 12px;
+  }
 }

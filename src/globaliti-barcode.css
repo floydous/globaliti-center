@@ -26,7 +26,11 @@
   border-radius: var(--gc-radius-sm);
 }
 
-.barcode-bulk {
+.barcode-dialog {
+  width: min(600px, 100%);
+}
+
+.barcode-dialog .barcode-bulk {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -35,151 +39,140 @@
   font-size: var(--gc-fs-small);
 }
 
-.barcode-bulk span {
+.barcode-dialog .barcode-bulk-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.barcode-dialog .barcode-bulk span {
   margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 
-.barcode-mode-switch {
+.barcode-dialog .barcode-panel {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  flex-direction: column;
 }
 
-.barcode-mode-switch button {
-  white-space: nowrap;
-}
-
-.barcode-mode-switch button.active {
-  border-color: var(--gc-signature);
-  background: rgba(15, 95, 150, 0.08);
-  color: var(--gc-signature);
-  font-weight: 500;
-}
-
-.barcode-preview-container {
-  max-height: 400px;
+.barcode-dialog .barcode-preview-container {
+  max-height: 380px;
   overflow-y: auto;
   padding: 16px;
   border: 1px solid var(--gc-border);
-  border-radius: var(--gc-radius-sm);
-  background: #f1f5f9;
+  border-radius: var(--gc-radius);
+  background: var(--gc-surface-strong);
 }
 
-.barcode-preview-sheet {
+.barcode-dialog .barcode-preview-sheet {
   max-width: 720px;
   margin: 0 auto;
-  padding: 20px;
+  padding: 18px;
+  border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-sm);
   background: #ffffff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
-.barcode-preview-sheet-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-bottom: 12px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.barcode-preview-sheet-header strong {
-  font-size: 13px;
-  letter-spacing: 0.5px;
-  color: var(--gc-signature);
-}
-
-.barcode-preview-sheet-header span {
-  font-size: 11px;
-  color: var(--gc-muted);
-}
-
-.barcode-preview-grid {
+.barcode-dialog .barcode-preview-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: 12px;
 }
 
-.barcode-preview-grid .barcode-label {
-  padding: 8px;
-  border: 1px dashed #cbd5e1;
+.barcode-dialog .barcode-preview-grid .barcode-label {
+  padding: 10px;
+  border: 1px dashed var(--gc-border-strong);
   border-radius: var(--gc-radius-xs);
   background: #ffffff;
 }
 
-.barcode-preview-grid .barcode-label figcaption {
-  font-size: 11px;
-  margin-bottom: 4px;
-}
-
-.barcode-preview-empty {
-  padding: 32px 16px;
+.barcode-dialog .barcode-preview-empty,
+.barcode-dialog .barcode-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 36px 20px;
+  border: 1px dashed var(--gc-border-strong);
+  border-radius: var(--gc-radius);
+  background: var(--gc-surface-strong);
   text-align: center;
+}
+
+.barcode-dialog .barcode-empty-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  margin-bottom: 2px;
+  border-radius: 10px;
+  background: var(--gc-surface);
+  border: 1px solid var(--gc-border);
   color: var(--gc-muted);
+}
+
+.barcode-dialog .barcode-empty-state strong {
+  color: var(--gc-text);
   font-size: var(--gc-fs-body);
+  font-weight: 600;
 }
 
-.modal-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
+.barcode-dialog .barcode-empty-state p,
+.barcode-dialog .barcode-preview-empty p {
+  max-width: 42ch;
+  margin: 0;
+  color: var(--gc-muted);
+  font-size: var(--gc-fs-small);
+  line-height: 1.5;
 }
 
-.modal-footer-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.modal-footer-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.barcode-list {
-  max-height: 320px;
+.barcode-dialog .barcode-list {
+  max-height: 300px;
   margin: 0;
   padding: 0;
   overflow-y: auto;
   border: 1px solid var(--gc-border);
-  border-radius: var(--gc-radius-sm);
+  border-radius: var(--gc-radius);
   list-style: none;
+  background: var(--gc-surface);
 }
 
-.barcode-list li + li {
+.barcode-dialog .barcode-list li + li {
   border-top: 1px solid var(--gc-rule);
 }
 
-.barcode-list label {
+.barcode-dialog .barcode-list label {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: 12px;
+  padding: 10px 14px;
   font-size: var(--gc-fs-small);
+  cursor: pointer;
+  transition: background-color var(--gc-transition-fast);
 }
 
-.barcode-list-name {
+.barcode-dialog .barcode-list label:hover {
+  background: var(--gc-surface-strong);
+}
+
+.barcode-dialog .barcode-list input[type="checkbox"] {
+  accent-color: var(--gc-signature);
+}
+
+.barcode-dialog .barcode-list-name {
   overflow: hidden;
   color: var(--gc-text);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.barcode-list code {
+.barcode-dialog .barcode-list code {
   color: var(--gc-muted);
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 12px;
-}
-
-.barcode-empty {
-  margin: 0;
-  color: var(--gc-muted);
-  font-size: var(--gc-fs-body);
 }
 
 /* Lembar cetak: ada di luar #root dan hanya tampil saat mencetak */

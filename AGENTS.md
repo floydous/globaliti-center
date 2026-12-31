@@ -38,7 +38,15 @@
   - *"Fix the bug"* → Write a test that reproduces it, then make it pass
   - *"Refactor X"* → Ensure tests pass before and after
 
- ---
+---
+
+## 4. UI/UX Work
+
+- **Always read and apply `.agents/skills/design-taste-frontend/SKILL.md`** before creating, editing, or auditing any UI/UX component, stylesheet, layout, modal, or interface copy.
+- **Verify visually in a real browser** before reporting UI work complete: inspect desktop and mobile screenshots of every touched view and modal, confirming zero horizontal overflow, zero adjacent double dividers, consistent alignment and spacing, and zero console errors.
+- **Scope CSS overrides to their owning component** (for example, `.barcode-dialog .modal-footer` instead of bare `.modal-footer`). Do NOT override shared modal or layout classes globally from a feature stylesheet.
+
+---
 
 ## Tools Guideline
 

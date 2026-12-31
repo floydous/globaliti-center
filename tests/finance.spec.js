@@ -66,3 +66,66 @@ test('recording an expense updates the income statement', async ({ page }) => {
   await confirmDialog.getByRole('button', { name: 'Hapus beban', exact: true }).click()
   await expect(page.locator('.finance-simple-table')).not.toContainText('Tes Beban Playwright')
 })
+
+test('long unbroken expense labels never overflow Laba Rugi or Beban Operasional and search reconciles total', async ({ page }) => {
+  const longLabel = 'x'.repeat(200)
+  await page.addInitScript((label) => {
+    const today = new Date().toISOString().slice(0, 10)
+    localStorage.setItem('globaliti_store_v1', JSON.stringify({
+      version: 1,
+      savedAt: new Date().toISOString(),
+      data: {
+        products: [],
+        sales: [
+          { id: 'TRX-0001', date: today, time: '09:00', items: [{ productId: 'p1', quantity: 10, price: 8000 }], total: 80000, payment: 'Tunai' },
+        ],
+        expenses: [
+          { id: 'exp-short', label: 'Pembelian Es Batu', amount: 12000, date: today },
+          { id: 'exp-long', label, amount: 5000, date: today },
+        ],
+        aiMessages: [],
+      },
+    }))
+  }, longLabel)
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('http://127.0.0.1:4173')
+  await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
+
+  // Laba Rugi: zero document or statement-card horizontal overflow
+  const lrOverflow = await page.evaluate(() => {
+    const card = document.querySelector('.statement-card')
+    return {
+      doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      card: card ? card.scrollWidth - card.clientWidth : 0,
+    }
+  })
+  expect(lrOverflow.doc).toBeLessThanOrEqual(0)
+  expect(lrOverflow.card).toBeLessThanOrEqual(0)
+
+  // Beban Operasional: date stays single-line, table fits without horizontal overflow, search reconciles total
+  await page.locator('.sidebar-subnav').getByRole('button', { name: 'Beban Operasional', exact: true }).click()
+  const bebanMetrics = await page.evaluate(() => {
+    const wrap = document.querySelector('.finance-table-wrapper')
+    const dateCell = document.querySelector('.expense-date')
+    let dateLines = 0
+    if (dateCell && dateCell.firstChild) {
+      const range = document.createRange()
+      range.selectNodeContents(dateCell.firstChild)
+      dateLines = range.getClientRects().length
+    }
+    return {
+      doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      wrap: wrap ? wrap.scrollWidth - wrap.clientWidth : 0,
+      dateLines,
+    }
+  })
+  expect(bebanMetrics.doc).toBeLessThanOrEqual(0)
+  expect(bebanMetrics.wrap).toBeLessThanOrEqual(0)
+  expect(bebanMetrics.dateLines).toBe(1)
+
+  await page.getByRole('searchbox').fill('Es Batu')
+  await expect(page.locator('.expenses-table tbody tr')).toHaveCount(1)
+  await expect(page.locator('.expenses-kpi-strip')).toContainText('12.000')
+  await expect(page.locator('.expenses-kpi-strip')).toContainText('1 / 2')
+})

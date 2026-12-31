@@ -2025,7 +2025,7 @@ function GlobalitiApp() {
           <form className="form-modal wide-modal" role="dialog" aria-modal="true" onSubmit={submitProduct} onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div><h2>{editingProduct ? 'Perbarui produk' : 'Tambah produk'}</h2></div>
-              <button type="button" className="icon-button" onClick={() => setShowProductForm(false)} aria-label="Tutup"><X size={18} /></button>
+              <button type="button" className="modal-close" onClick={() => setShowProductForm(false)} aria-label="Tutup"><X size={18} /></button>
             </div>
             <div className="form-grid">
               <div className="product-form-top">
@@ -2069,7 +2069,7 @@ function GlobalitiApp() {
           <div className="form-modal barcode-preview-modal" role="dialog" aria-modal="true" aria-label="Pratinjau barcode" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div><h2>{productForm.name.trim() || 'Barcode produk'}</h2></div>
-              <button type="button" className="icon-button" onClick={() => setShowBarcodePreview(false)} aria-label="Tutup pratinjau"><X size={18} /></button>
+              <button type="button" className="modal-close" onClick={() => setShowBarcodePreview(false)} aria-label="Tutup pratinjau"><X size={18} /></button>
             </div>
             <BarcodeImage code={productForm.barcode} className="barcode-preview" />
           </div>
@@ -2086,6 +2086,7 @@ function GlobalitiApp() {
                 <h2>Hapus {productToDelete.name}?</h2>
                 <p className="modal-sub">Produk dihapus dari katalog dan kasir beserta stoknya ({productToDelete.stock}). Riwayat penjualan tetap tersimpan dan menampilkannya sebagai "Produk dihapus". Tindakan ini tidak bisa dibatalkan. Untuk menyembunyikan sementara, pakai tombol nonaktifkan.</p>
               </div>
+              <button type="button" className="modal-close" onClick={() => setProductToDelete(null)} aria-label="Tutup"><X size={18} /></button>
             </div>
             <div className="modal-footer">
               <button type="button" className="secondary-button" onClick={() => setProductToDelete(null)}>Batal</button>
@@ -2098,11 +2099,13 @@ function GlobalitiApp() {
       {stockProduct && (
         <div className="modal-backdrop-globaliti" role="presentation" onClick={() => setStockProduct(null)}>
           <form className="form-modal" role="dialog" aria-modal="true" aria-label={`Penyesuaian Stok ${stockProduct.name}`} onSubmit={submitStockAdjustment} onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><h2>{stockProduct.name}</h2></div><button type="button" className="icon-button" onClick={() => setStockProduct(null)} aria-label="Tutup"><X size={18} /></button></div>
-            <div className="stock-preview"><span>Stok saat ini</span><strong>{stockProduct.stock}</strong></div>
-            <label className="field"><span>Perubahan stok</span><input type="number" value={stockDelta} onChange={(event) => setStockDelta(Number(event.target.value))} placeholder="Contoh: 10 atau -3" /></label>
-            <label className="field"><span>Alasan</span><select value={stockReason} onChange={(event) => setStockReason(event.target.value)}><option>Stok masuk</option><option>Stok keluar</option><option>Koreksi stok</option><option>Rusak atau hilang</option></select></label>
-            <div className="stock-next">Stok setelah disimpan: <strong>{stockProduct.stock + stockDelta}</strong></div>
+            <div className="modal-header"><div><h2>{stockProduct.name}</h2><p className="modal-sub">Sesuaikan jumlah stok produk.</p></div><button type="button" className="modal-close" onClick={() => setStockProduct(null)} aria-label="Tutup"><X size={18} /></button></div>
+            <div className="modal-fields">
+              <div className="stock-preview"><span>Stok saat ini</span><strong>{stockProduct.stock}</strong></div>
+              <label className="field"><span>Perubahan stok</span><input type="number" value={stockDelta} onChange={(event) => setStockDelta(Number(event.target.value))} placeholder="Contoh: 10 atau -3" /></label>
+              <label className="field"><span>Alasan</span><select value={stockReason} onChange={(event) => setStockReason(event.target.value)}><option>Stok masuk</option><option>Stok keluar</option><option>Koreksi stok</option><option>Rusak atau hilang</option></select></label>
+              <div className="stock-next"><span>Stok setelah disimpan</span><strong>{stockProduct.stock + stockDelta}</strong></div>
+            </div>
             <div className="modal-footer"><button type="button" className="secondary-button" onClick={() => setStockProduct(null)}>Batal</button><button className="modal-primary" type="submit"><Check size={17} weight="bold" /> Simpan stok</button></div>
           </form>
         </div>
@@ -2116,6 +2119,7 @@ function GlobalitiApp() {
                 <h2>Nolkan semua stok produk?</h2>
                 <p className="modal-sub">Seluruh stok produk ({products.length} item) akan diatur menjadi 0 untuk persiapan stok opname atau pencatatan fisik dari awal. Tindakan ini tidak dapat dibatalkan.</p>
               </div>
+              <button type="button" className="modal-close" onClick={() => setConfirmResetAllStock(false)} aria-label="Tutup"><X size={18} /></button>
             </div>
             <div className="modal-footer">
               <button type="button" className="secondary-button" onClick={() => setConfirmResetAllStock(false)}>Batal</button>
@@ -2149,67 +2153,35 @@ function GlobalitiApp() {
             <div className="modal-header">
               <div>
                 <h2>Reset seluruh data keuangan?</h2>
-                <p className="modal-sub">Pilih opsi reset pembukuan di bawah ini. Riwayat penjualan ({sales.length} nota) dan beban operasional ({expenses.length} catatan) akan dihapus.</p>
+                <p className="modal-sub">Riwayat penjualan ({sales.length} nota) dan beban operasional ({expenses.length} catatan) akan dihapus.</p>
               </div>
-              <button type="button" className="icon-button" onClick={() => setConfirmResetFinance(false)} aria-label="Tutup"><X size={18} /></button>
+              <button type="button" className="modal-close" onClick={() => setConfirmResetFinance(false)} aria-label="Tutup"><X size={18} /></button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', margin: '14px 0' }}>
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '12px',
-                  padding: '12px 14px',
-                  borderRadius: '8px',
-                  border: resetFinanceRestoreStock ? '2px solid #2563eb' : '1px solid var(--gc-border)',
-                  backgroundColor: resetFinanceRestoreStock ? 'rgba(37, 99, 235, 0.05)' : 'var(--gc-surface)',
-                  cursor: 'pointer',
-                }}
-              >
+            <div className="modal-radio-group">
+              <label className={`modal-radio-option${resetFinanceRestoreStock ? ' selected' : ''}`}>
                 <input
                   type="radio"
                   name="reset_finance_mode"
                   checked={resetFinanceRestoreStock}
                   onChange={() => setResetFinanceRestoreStock(true)}
-                  style={{ marginTop: '3px' }}
                 />
-                <div>
-                  <strong style={{ display: 'block', color: 'var(--gc-text)', fontSize: '14px', marginBottom: '3px' }}>
-                    Opsi A: Kembalikan Stok Produk ke Awal & Hapus Data Keuangan
-                  </strong>
-                  <span style={{ fontSize: '13px', color: 'var(--gc-text-muted)', lineHeight: 1.4 }}>
-                    Jumlah produk yang telah laku/terjual akan ditambahkan kembali ke stok produk di katalog (rollback penjualan), kemudian riwayat keuangan dihapus bersih.
-                  </span>
+                <div className="modal-radio-copy">
+                  <strong>Kembalikan stok produk ke awal</strong>
+                  <span>Unit yang sudah terjual ditambahkan kembali ke katalog sebelum riwayat keuangan dihapus.</span>
                 </div>
               </label>
 
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '12px',
-                  padding: '12px 14px',
-                  borderRadius: '8px',
-                  border: !resetFinanceRestoreStock ? '2px solid #2563eb' : '1px solid var(--gc-border)',
-                  backgroundColor: !resetFinanceRestoreStock ? 'rgba(37, 99, 235, 0.05)' : 'var(--gc-surface)',
-                  cursor: 'pointer',
-                }}
-              >
+              <label className={`modal-radio-option${!resetFinanceRestoreStock ? ' selected' : ''}`}>
                 <input
                   type="radio"
                   name="reset_finance_mode"
                   checked={!resetFinanceRestoreStock}
                   onChange={() => setResetFinanceRestoreStock(false)}
-                  style={{ marginTop: '3px' }}
                 />
-                <div>
-                  <strong style={{ display: 'block', color: 'var(--gc-text)', fontSize: '14px', marginBottom: '3px' }}>
-                    Opsi B: Reset Data Keuangan Saja (Pertahankan Stok Sekarang)
-                  </strong>
-                  <span style={{ fontSize: '13px', color: 'var(--gc-text-muted)', lineHeight: 1.4 }}>
-                    Hanya menghapus riwayat penjualan dan beban toko. Jumlah stok produk saat ini tidak diubah sama sekali.
-                  </span>
+                <div className="modal-radio-copy">
+                  <strong>Pertahankan stok sekarang</strong>
+                  <span>Hanya menghapus riwayat penjualan dan beban toko. Jumlah stok katalog tidak berubah.</span>
                 </div>
               </label>
             </div>
@@ -2270,8 +2242,13 @@ function GlobalitiApp() {
       {confirmingPayment && (
         <div className="modal-backdrop-globaliti" role="presentation" onClick={() => setConfirmingPayment(false)}>
           <div className="sale-modal" role="dialog" aria-modal="true" aria-label="Konfirmasi pembayaran" onClick={(event) => event.stopPropagation()}>
-            <h2>Konfirmasi pembayaran</h2>
-            <p>Periksa kembali pesanan sebelum menyelesaikan pembayaran.</p>
+            <div className="sale-modal-head">
+              <div>
+                <h2>Konfirmasi pembayaran</h2>
+                <p>Periksa pesanan sebelum menyelesaikan pembayaran.</p>
+              </div>
+              <button type="button" className="modal-close" onClick={() => setConfirmingPayment(false)} aria-label="Tutup"><X size={18} /></button>
+            </div>
             <div className="sale-receipt">
               <div><span>Jumlah barang</span><strong>{cartCount}</strong></div>
               <div><span>Metode</span><strong>{paymentMethod}</strong></div>
@@ -2288,16 +2265,23 @@ function GlobalitiApp() {
       {saleComplete && (
         <div className="modal-backdrop-globaliti" role="presentation" onClick={startNewSale}>
           <div className="sale-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-            <div className="success-mark"><Check size={28} weight="bold" /></div>
-            <h2>Pembayaran berhasil</h2>
-            <p>
-              {serverOnlineRef.current
-                ? 'Stok telah diperbarui dan transaksi masuk ke riwayat hari ini.'
-                : 'Mode lokal: transaksi disimpan di browser ini dan tidak dikirim ke server.'}
-            </p>
+            <div className="sale-modal-head">
+              <div>
+                <div className="success-mark"><Check size={22} weight="bold" /></div>
+              </div>
+              <button type="button" className="modal-close" onClick={startNewSale} aria-label="Tutup"><X size={18} /></button>
+            </div>
+            <div>
+              <h2>Pembayaran berhasil</h2>
+              <p>
+                {serverOnlineRef.current
+                  ? 'Stok telah diperbarui dan transaksi masuk ke riwayat hari ini.'
+                  : 'Mode lokal: transaksi disimpan di browser ini dan tidak dikirim ke server.'}
+              </p>
+            </div>
             <div className="sale-receipt">
-              <div><span>ID transaksi</span><strong>{saleComplete.id}</strong></div>
-              <div><span>Total dibayar</span><strong>{formatRupiah(saleComplete.total)}</strong></div>
+              <div><span>ID transaksi</span><strong className="sale-receipt-id">{saleComplete.id}</strong></div>
+              <div><span>Total dibayar</span><strong className="sale-receipt-total">{formatRupiah(saleComplete.total)}</strong></div>
               <div><span>Metode</span><strong>{saleComplete.payment}</strong></div>
             </div>
             <button className="modal-primary" onClick={startNewSale}>Transaksi baru <kbd className="hotkey-badge">Enter</kbd> <CaretRight size={17} /></button>

@@ -62,3 +62,91 @@ test('the formal report preview closes on Escape', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.locator('.preview-modal-overlay')).toHaveCount(0)
 })
+
+test('modals have no double dividers, keep right-aligned footers, and never overflow', async ({ page }) => {
+  const assertCleanModal = async (label) => {
+    const result = await page.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      if (!dialog) return { missing: true }
+      const kids = [...dialog.children].filter((el) => {
+        const s = getComputedStyle(el)
+        return s.display !== 'none' && s.visibility !== 'hidden' && el.getBoundingClientRect().height > 0
+      })
+      const doubleDividers = []
+      for (let i = 0; i < kids.length - 1; i++) {
+        const a = getComputedStyle(kids[i])
+        const b = getComputedStyle(kids[i + 1])
+        const aBottom = parseFloat(a.borderBottomWidth) >= 1 && a.borderBottomStyle !== 'none' && a.borderBottomColor !== 'rgba(0, 0, 0, 0)'
+        const bTop = parseFloat(b.borderTopWidth) >= 1 && b.borderTopStyle !== 'none' && b.borderTopColor !== 'rgba(0, 0, 0, 0)'
+        if (aBottom && bTop) doubleDividers.push(`${kids[i].className} -> ${kids[i + 1].className}`)
+      }
+      const footer = dialog.querySelector('.modal-footer')
+      const justify = footer ? getComputedStyle(footer).justifyContent : null
+      return {
+        missing: false,
+        overflowX: dialog.scrollWidth - dialog.clientWidth,
+        doubleDividers,
+        justify,
+      }
+    })
+    expect(result.missing, label).toBe(false)
+    expect(result.overflowX, `${label} overflow`).toBeLessThanOrEqual(0)
+    expect(result.doubleDividers, `${label} double dividers`).toEqual([])
+    if (result.justify !== null) {
+      expect(result.justify, `${label} footer justifyContent`).toBe('flex-end')
+    }
+  }
+
+  await page.addInitScript(() => {
+    const today = new Date().toISOString().slice(0, 10)
+    localStorage.setItem('globaliti_store_v1', JSON.stringify({
+      version: 1,
+      savedAt: new Date().toISOString(),
+      data: {
+        products: [],
+        sales: [],
+        expenses: [{ id: 'exp-1', label: 'x'.repeat(160), amount: 5000, date: today }],
+        aiMessages: [],
+      },
+    }))
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('http://127.0.0.1:4173')
+
+  // Payment confirm modal
+  await page.locator('.product-tile').first().click()
+  await page.getByRole('button', { name: /Bayar Rp/ }).click()
+  await assertCleanModal('payment-confirm')
+  await page.getByRole('dialog').getByRole('button', { name: 'Kembali' }).click()
+
+  // Barcode print dialog (empty state when no valid EAN-13 barcodes exist)
+  await page.getByRole('button', { name: 'Katalog & Stok', exact: true }).click()
+  await page.getByRole('button', { name: 'Cetak barcode' }).click()
+  await assertCleanModal('barcode-print-empty')
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Unduh Gambar \(PNG\)/ })).toBeDisabled()
+  await expect(page.getByRole('dialog').getByRole('tab')).toHaveCount(0)
+  await page.getByRole('dialog').getByRole('button', { name: 'Tutup', exact: true }).last().click()
+
+  await page.locator('button[aria-label^="Hapus "]').first().click()
+  await assertCleanModal('delete-product')
+  await page.getByRole('dialog').getByRole('button', { name: 'Batal', exact: true }).click()
+
+  // Add expense + Delete expense (long unbroken label) modals
+  await page.getByRole('button', { name: 'Laporan Keuangan', exact: true }).click()
+  await page.getByRole('button', { name: 'Catat Beban' }).click()
+  await assertCleanModal('add-expense')
+  await page.getByRole('dialog').getByRole('button', { name: 'Batal', exact: true }).click()
+
+  await page.locator('.sidebar-subnav').getByRole('button', { name: 'Beban Operasional', exact: true }).click()
+  await page.locator('button[aria-label^="Hapus beban "]').first().click()
+  await assertCleanModal('delete-expense')
+  await page.getByRole('dialog').getByRole('button', { name: 'Batal', exact: true }).click()
+
+  // Reset stock modal inside collapsed Advanced Settings
+  await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
+  await page.locator('.settings-advanced > summary').click()
+  await page.getByRole('button', { name: 'Nolkan Semua Stok' }).click()
+  await assertCleanModal('reset-stock')
+  await page.getByRole('dialog').getByRole('button', { name: 'Batal', exact: true }).click()
+})

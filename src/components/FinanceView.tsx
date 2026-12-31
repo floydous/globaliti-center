@@ -3,6 +3,7 @@ import {
   Check,
   DownloadSimple,
   FileText,
+  MagnifyingGlass,
   Plus,
   Printer,
   Trash,
@@ -66,6 +67,7 @@ export default function FinanceView({
     }
   }, [expenseToDeleteId, expenseToDelete])
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
+  const [expenseQuery, setExpenseQuery] = useState('')
   const [expenseForm, setExpenseForm] = useState({
     label: '',
     amount: 50000,
@@ -117,7 +119,25 @@ export default function FinanceView({
   )
 
   // Laba rugi satu langkah: seluruh pendapatan dikurangi seluruh beban (HPP + beban operasional)
-  const netIncome = totalRevenue - cogsIceCream - totalExpenses
+  const totalOperatingOutflow = cogsIceCream + totalExpenses
+  const netIncome = totalRevenue - totalOperatingOutflow
+  const breakdownScale = Math.max(totalRevenue, totalOperatingOutflow, 1)
+  const cogsShare = totalRevenue > 0 ? Math.round((cogsIceCream / totalRevenue) * 1000) / 10 : 0
+  const expenseShare = totalRevenue > 0 ? Math.round((totalExpenses / totalRevenue) * 1000) / 10 : 0
+  const netMargin = totalRevenue > 0 ? Math.round((netIncome / totalRevenue) * 1000) / 10 : 0
+
+  const filteredExpenses = useMemo(() => {
+    const q = expenseQuery.trim().toLowerCase()
+    if (!q) return expenses
+    return expenses.filter(
+      (exp) => exp.label.toLowerCase().includes(q) || exp.date.toLowerCase().includes(q)
+    )
+  }, [expenses, expenseQuery])
+
+  const filteredExpensesTotal = useMemo(
+    () => filteredExpenses.reduce((sum, e) => sum + e.amount, 0),
+    [filteredExpenses]
+  )
 
   // Neraca / Posisi Keuangan SAK EMKM
   const inventoryValue = useMemo(
@@ -204,48 +224,148 @@ export default function FinanceView({
 
       {/* TAB 1: Laba Rugi */}
       {tab === 'laba_rugi' && (
-        <div className="finance-card">
-          <div className="statement-head">
-            <h3>Laporan Laba Rugi</h3>
-            <span>Standar SAK EMKM</span>
-          </div>
-
-          <div className="statement-table">
-            <div className="statement-section-title">1. Pendapatan Usaha</div>
-            <div className="statement-row">
-              <span>Penjualan Es Krim</span>
-              <strong>{formatRupiah(iceCreamRevenue)}</strong>
+        <div className="income-layout">
+          <div className="finance-kpi-strip" aria-label="Ringkasan laba rugi">
+            <div className="finance-kpi-cell">
+              <span>Pendapatan Usaha</span>
+              <strong className="num">{formatRupiah(totalRevenue)}</strong>
             </div>
-            <div className="statement-row subtotal">
-              <strong>Total Pendapatan Usaha</strong>
-              <strong>{formatRupiah(totalRevenue)}</strong>
+            <div className="finance-kpi-cell">
+              <span>Total Beban Usaha</span>
+              <strong className="num">{formatRupiah(totalOperatingOutflow)}</strong>
+              <small>{expenses.length} beban operasional + HPP</small>
             </div>
-
-            <div className="statement-section-title">2. Beban Usaha</div>
-            <div className="statement-row">
-              <span>HPP Es Krim Terjual (estimasi)</span>
-              <span>({formatRupiah(cogsIceCream)})</span>
-            </div>
-            {expenses.map((exp) => (
-              <div className="statement-row" key={exp.id}>
-                <span>{exp.label}</span>
-                <span>({formatRupiah(exp.amount)})</span>
-              </div>
-            ))}
-            <div className="statement-row subtotal">
-              <strong>Total Beban Usaha</strong>
-              <span>({formatRupiah(cogsIceCream + totalExpenses)})</span>
-            </div>
-
-            <div className="statement-row grand-total">
-              <div>
-                <strong>Laba Bersih Usaha</strong>
-                <small>Hasil bersih setelah HPP dan beban operasional</small>
-              </div>
-              <strong className={netIncome >= 0 ? 'text-profit' : 'text-loss'}>
+            <div className="finance-kpi-cell">
+              <span>{netIncome >= 0 ? 'Laba Bersih Usaha' : 'Rugi Bersih Usaha'}</span>
+              <strong className={`num ${netIncome >= 0 ? 'text-profit' : 'text-loss'}`}>
                 {formatRupiah(netIncome)}
               </strong>
+              <small>
+                {totalRevenue > 0 ? `${netMargin}% dari pendapatan` : 'Belum ada pendapatan'}
+              </small>
             </div>
+          </div>
+
+          <div className="income-grid">
+            <div className="finance-card statement-card">
+              <div className="statement-head">
+                <h3>Laporan Laba Rugi</h3>
+                <span>Standar SAK EMKM</span>
+              </div>
+
+              <div className="statement-table">
+                <div className="statement-section-title">1. Pendapatan Usaha</div>
+                <div className="statement-row">
+                  <span className="statement-label">Penjualan Es Krim</span>
+                  <strong className="statement-amount">{formatRupiah(iceCreamRevenue)}</strong>
+                </div>
+                <div className="statement-row subtotal">
+                  <strong className="statement-label">Total Pendapatan Usaha</strong>
+                  <strong className="statement-amount">{formatRupiah(totalRevenue)}</strong>
+                </div>
+
+                <div className="statement-section-title statement-section-split">
+                  <span>2. Beban Usaha</span>
+                  <span className="statement-count">{expenses.length} catatan beban</span>
+                </div>
+                <div className="statement-row">
+                  <span className="statement-label">HPP Es Krim Terjual (estimasi)</span>
+                  <span className="statement-amount">({formatRupiah(cogsIceCream)})</span>
+                </div>
+
+                {expenses.length > 0 && (
+                  <div className="statement-expenses-scroll">
+                    {expenses.map((exp) => (
+                      <div className="statement-row statement-row-expense" key={exp.id}>
+                        <span className="statement-label" title={exp.label}>{exp.label}</span>
+                        <span className="statement-amount">({formatRupiah(exp.amount)})</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="statement-row subtotal">
+                  <strong className="statement-label">Total Beban Usaha</strong>
+                  <span className="statement-amount">({formatRupiah(totalOperatingOutflow)})</span>
+                </div>
+
+                <div className="statement-row grand-total">
+                  <div>
+                    <strong>Laba Bersih Usaha</strong>
+                    <small>Setelah HPP dan beban operasional</small>
+                  </div>
+                  <strong className={`statement-amount ${netIncome >= 0 ? 'text-profit' : 'text-loss'}`}>
+                    {formatRupiah(netIncome)}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            <aside className="income-breakdown-card" aria-label="Proporsi pendapatan dan beban">
+              <div className="statement-head">
+                <h3>Proporsi Biaya</h3>
+                <span>Terhadap omzet</span>
+              </div>
+              <div className="income-breakdown-body">
+                {totalRevenue > 0 || totalOperatingOutflow > 0 ? (
+                  <>
+                    <div className="proportion-bar" role="img" aria-label={`HPP ${cogsShare}%, Beban Operasional ${expenseShare}%, ${netIncome >= 0 ? 'Laba Bersih' : 'Rugi Bersih'} ${netMargin}%`}>
+                      {cogsIceCream > 0 && (
+                        <span
+                          className="proportion-seg seg-cogs"
+                          style={{ width: `${(cogsIceCream / breakdownScale) * 100}%` }}
+                        />
+                      )}
+                      {totalExpenses > 0 && (
+                        <span
+                          className="proportion-seg seg-expense"
+                          style={{ width: `${(totalExpenses / breakdownScale) * 100}%` }}
+                        />
+                      )}
+                      {netIncome > 0 && (
+                        <span
+                          className="proportion-seg seg-profit"
+                          style={{ width: `${(netIncome / breakdownScale) * 100}%` }}
+                        />
+                      )}
+                    </div>
+                    <dl className="breakdown-list">
+                      <div>
+                        <dt><i className="legend-swatch seg-cogs" aria-hidden="true" />HPP Es Krim</dt>
+                        <dd>
+                          <strong>{formatRupiah(cogsIceCream)}</strong>
+                          {totalRevenue > 0 && <span>{cogsShare}%</span>}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt><i className="legend-swatch seg-expense" aria-hidden="true" />Beban Operasional</dt>
+                        <dd>
+                          <strong>{formatRupiah(totalExpenses)}</strong>
+                          {totalRevenue > 0 && <span>{expenseShare}%</span>}
+                        </dd>
+                      </div>
+                      <div className="breakdown-net">
+                        <dt>
+                          <i
+                            className={`legend-swatch ${netIncome >= 0 ? 'seg-profit' : 'seg-loss'}`}
+                            aria-hidden="true"
+                          />
+                          {netIncome >= 0 ? 'Laba Bersih' : 'Rugi Bersih'}
+                        </dt>
+                        <dd>
+                          <strong className={netIncome >= 0 ? 'text-profit' : 'text-loss'}>
+                            {formatRupiah(netIncome)}
+                          </strong>
+                          {totalRevenue > 0 && <span>{netMargin}%</span>}
+                        </dd>
+                      </div>
+                    </dl>
+                  </>
+                ) : (
+                  <p className="income-empty-note">Belum ada penjualan atau beban pada periode ini.</p>
+                )}
+              </div>
+            </aside>
           </div>
         </div>
       )}
@@ -322,45 +442,108 @@ export default function FinanceView({
 
       {/* TAB 4: Beban Operasional */}
       {tab === 'beban' && (
-        <div className="finance-card">
-          <div className="statement-head">
-            <h3>Daftar Beban Pengeluaran</h3>
-            <span>Pengeluaran operasional toko</span>
+        <div className="expenses-layout">
+          <div className="finance-kpi-strip expenses-kpi-strip" aria-label="Ringkasan beban operasional">
+            <div className="finance-kpi-cell">
+              <span>{expenseQuery.trim() ? 'Total (Terfilter)' : 'Total Beban'}</span>
+              <strong className="num">{formatRupiah(filteredExpensesTotal)}</strong>
+            </div>
+            <div className="finance-kpi-cell">
+              <span>Jumlah Catatan</span>
+              <strong className="num">
+                {expenseQuery.trim()
+                  ? `${filteredExpenses.length} / ${expenses.length}`
+                  : `${expenses.length} catatan`}
+              </strong>
+            </div>
           </div>
-          <div className="finance-table-wrapper">
-            <table className="finance-simple-table">
-              <thead>
-                <tr>
-                  <th>Tanggal</th>
-                  <th>Keperluan</th>
-                  <th className="text-right">Nominal</th>
-                  {onDeleteExpense && <th className="text-right">Aksi</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {expenses.map((exp) => (
-                  <tr key={exp.id}>
-                    <td>{exp.date}</td>
-                    <td>{exp.label}</td>
-                    <td className="text-right font-bold">
-                      {formatRupiah(exp.amount)}
-                    </td>
-                    {onDeleteExpense && (
-                      <td className="text-right">
-                        <button
-                          type="button"
-                          className="danger-button"
-                          aria-label={`Hapus beban ${exp.label}`}
-                          onClick={() => setExpenseToDeleteId(exp.id)}
-                        >
-                          <Trash size={14} weight="bold" /> Hapus
-                        </button>
-                      </td>
-                    )}
+
+          <div className="finance-card">
+            <div className="statement-head expenses-head">
+              <div>
+                <h3>Daftar Beban Pengeluaran</h3>
+              </div>
+              <label className="expenses-search" aria-label="Cari beban operasional">
+                <MagnifyingGlass size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={expenseQuery}
+                  onChange={(e) => setExpenseQuery(e.target.value)}
+                  placeholder="Cari keperluan atau tanggal..."
+                />
+              </label>
+            </div>
+            <div
+              className="finance-table-wrapper"
+              tabIndex={0}
+              role="region"
+              aria-label="Tabel daftar beban operasional"
+            >
+              <table className="finance-simple-table expenses-table">
+                <colgroup>
+                  <col className="col-date" />
+                  <col className="col-label" />
+                  <col className="col-amount" />
+                  {onDeleteExpense && <col className="col-action" />}
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>Keperluan</th>
+                    <th className="text-right">Nominal</th>
+                    {onDeleteExpense && <th className="text-right">Aksi</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {filteredExpenses.length > 0 ? (
+                    filteredExpenses.map((exp) => (
+                      <tr key={exp.id}>
+                        <td className="expense-date">{exp.date}</td>
+                        <td className="expense-label-cell">
+                          <span className="expense-label" title={exp.label}>{exp.label}</span>
+                        </td>
+                        <td className="text-right font-bold expense-amount">
+                          {formatRupiah(exp.amount)}
+                        </td>
+                        {onDeleteExpense && (
+                          <td className="text-right expense-action">
+                            <button
+                              type="button"
+                              className="expense-delete-btn"
+                              aria-label={`Hapus beban ${exp.label}`}
+                              onClick={() => setExpenseToDeleteId(exp.id)}
+                            >
+                              <Trash size={14} weight="bold" aria-hidden="true" /> Hapus
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={onDeleteExpense ? 4 : 3} className="expenses-empty-cell">
+                        {expenseQuery.trim()
+                          ? 'Tidak ada catatan beban yang cocok.'
+                          : 'Belum ada beban operasional tercatat.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                {filteredExpenses.length > 0 && (
+                  <tfoot>
+                    <tr>
+                      <td colSpan={2} className="expense-total-label">
+                        Total ({filteredExpenses.length} catatan)
+                      </td>
+                      <td className="text-right font-bold expense-amount">
+                        {formatRupiah(filteredExpensesTotal)}
+                      </td>
+                      {onDeleteExpense && <td />}
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -375,6 +558,9 @@ export default function FinanceView({
                   Beban <strong>{expenseToDelete.label}</strong> ({formatRupiah(expenseToDelete.amount)}, {expenseToDelete.date}) akan dihapus dari laporan keuangan. Tindakan ini tidak bisa dibatalkan.
                 </p>
               </div>
+              <button type="button" className="modal-close" onClick={() => setExpenseToDeleteId(null)} aria-label="Tutup">
+                <X size={18} />
+              </button>
             </div>
             <div className="modal-footer">
               <button type="button" className="secondary-button" onClick={() => setExpenseToDeleteId(null)}>Batal</button>
@@ -401,12 +587,15 @@ export default function FinanceView({
                 <h2>Hapus data contoh?</h2>
                 <p className="modal-sub">Semua nota dan beban contoh dihapus dari pembukuan. Catatan yang Anda buat sendiri tidak ikut terhapus. Tindakan ini tidak bisa dibatalkan.</p>
               </div>
+              <button type="button" className="modal-close" onClick={() => setConfirmClearSample(false)} aria-label="Tutup">
+                <X size={18} />
+              </button>
             </div>
             <div className="modal-footer">
               <button type="button" className="secondary-button" onClick={() => setConfirmClearSample(false)}>Batal</button>
               <button
                 type="button"
-                className="primary-action"
+                className="primary-action danger-action"
                 onClick={() => {
                   onClearSampleData()
                   setConfirmClearSample(false)
@@ -430,39 +619,45 @@ export default function FinanceView({
             className="form-modal"
             role="dialog"
             aria-modal="true"
+            aria-label="Catat Pengeluaran"
             onSubmit={handleCreateExpense}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
               <div>
                 <h2>Catat Pengeluaran</h2>
-                <p className="modal-sub">Input beban operasional toko sekolah</p>
+                <p className="modal-sub">Input beban operasional toko sekolah.</p>
               </div>
+              <button type="button" className="modal-close" onClick={() => setShowExpenseModal(false)} aria-label="Tutup">
+                <X size={18} />
+              </button>
             </div>
-            <label className="field full">
-              <span>Keperluan Beban</span>
-              <input
-                type="text"
-                required
-                placeholder="Contoh: Pembelian Kertas HVS A4 1 Rim"
-                value={expenseForm.label}
-                onChange={(e) =>
-                  setExpenseForm({ ...expenseForm, label: e.target.value })
-                }
-              />
-            </label>
-            <label className="field">
-              <span>Nominal (Rp)</span>
-              <input
-                type="number"
-                min="1000"
-                step="500"
-                value={expenseForm.amount}
-                onChange={(e) =>
-                  setExpenseForm({ ...expenseForm, amount: Number(e.target.value) })
-                }
-              />
-            </label>
+            <div className="modal-fields">
+              <label className="field">
+                <span>Keperluan Beban</span>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Pembelian Kertas HVS A4 1 Rim"
+                  value={expenseForm.label}
+                  onChange={(e) =>
+                    setExpenseForm({ ...expenseForm, label: e.target.value })
+                  }
+                />
+              </label>
+              <label className="field">
+                <span>Nominal (Rp)</span>
+                <input
+                  type="number"
+                  min="1000"
+                  step="500"
+                  value={expenseForm.amount}
+                  onChange={(e) =>
+                    setExpenseForm({ ...expenseForm, amount: Number(e.target.value) })
+                  }
+                />
+              </label>
+            </div>
             <div className="modal-footer">
               <button
                 type="button"

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Eye, ImageSquare, ListChecks, X } from '@phosphor-icons/react'
+import { Barcode, ImageSquare, X } from '@phosphor-icons/react'
 import type { Product } from '../types'
 import { ean13Modules, isValidEan13 } from '../lib/barcode'
 import BarcodeImage from './BarcodeImage'
@@ -141,105 +141,98 @@ export default function BarcodePrintDialog({ products, onClose }: { products: Pr
           <div className="modal-header">
             <div>
               <h2>Cetak barcode kasir</h2>
-              <p className="modal-sub">Pratinjau dan unduh lembar barcode kasir sebagai berkas gambar PNG.</p>
+              <p className="modal-sub">Pilih produk dan unduh lembar barcode sebagai gambar PNG.</p>
             </div>
-            <div className="barcode-mode-switch" role="tablist" aria-label="Mode tampilan barcode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'list'}
-                className={`secondary-button ${mode === 'list' ? 'active' : ''}`}
-                onClick={() => setMode('list')}
-              >
-                <ListChecks size={16} /> Daftar Produk ({chosen.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'preview'}
-                className={`secondary-button ${mode === 'preview' ? 'active' : ''}`}
-                onClick={() => setMode('preview')}
-              >
-                <Eye size={16} /> Pratinjau Lembar ({chosen.length})
-              </button>
-            </div>
+            <button type="button" className="modal-close" onClick={onClose} aria-label="Tutup">
+              <X size={18} />
+            </button>
           </div>
 
           {printable.length === 0 ? (
-            <p className="barcode-empty">Belum ada produk dengan barcode yang bisa dicetak. Buat barcode lewat Tambah Produk atau Edit.</p>
-          ) : mode === 'list' ? (
-            <>
-              <div className="barcode-bulk">
-                <button type="button" className="secondary-button" onClick={() => setSelected(new Set(printable.map((product) => product.id)))}>Pilih semua</button>
-                <button type="button" className="secondary-button" onClick={() => setSelected(new Set())}>Kosongkan</button>
-                <span>{chosen.length} dari {printable.length} dipilih</span>
+            <div className="barcode-empty-state">
+              <div className="barcode-empty-icon" aria-hidden="true">
+                <Barcode size={20} />
               </div>
-              <ul className="barcode-list">
-                {printable.map((product) => (
-                  <li key={product.id}>
-                    <label>
-                      <input type="checkbox" checked={selected.has(product.id)} onChange={() => toggle(product.id)} />
-                      <span className="barcode-list-name">{product.name}</span>
-                      <code>{product.barcode}</code>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </>
+              <strong>Belum ada barcode siap cetak</strong>
+              <p>Buat barcode EAN-13 lewat Tambah Produk atau Edit.</p>
+            </div>
           ) : (
-            <div className="barcode-preview-container">
-              {chosen.length === 0 ? (
-                <div className="barcode-preview-empty">
-                  <p>Belum ada produk yang dipilih. Beralih ke tab <strong>Daftar Produk</strong> untuk memilih barcode yang ingin dilihat atau diunduh.</p>
+            <>
+              <div className="modal-tabs" role="tablist" aria-label="Mode tampilan barcode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'list'}
+                  className="modal-tab"
+                  onClick={() => setMode('list')}
+                >
+                  Daftar Produk <span className="modal-tab-count">({printable.length})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'preview'}
+                  className="modal-tab"
+                  onClick={() => setMode('preview')}
+                >
+                  Pratinjau Lembar <span className="modal-tab-count">({chosen.length})</span>
+                </button>
+              </div>
+
+              {mode === 'list' ? (
+                <div className="barcode-panel" role="tabpanel">
+                  <div className="barcode-bulk">
+                    <button type="button" className="secondary-button barcode-bulk-btn" onClick={() => setSelected(new Set(printable.map((product) => product.id)))}>Pilih semua</button>
+                    <button type="button" className="secondary-button barcode-bulk-btn" onClick={() => setSelected(new Set())}>Kosongkan</button>
+                    <span>{chosen.length} dari {printable.length} dipilih</span>
+                  </div>
+                  <ul className="barcode-list">
+                    {printable.map((product) => (
+                      <li key={product.id}>
+                        <label>
+                          <input type="checkbox" checked={selected.has(product.id)} onChange={() => toggle(product.id)} />
+                          <span className="barcode-list-name">{product.name}</span>
+                          <code>{product.barcode}</code>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               ) : (
-                <div className="barcode-preview-sheet">
-                  <div className="barcode-preview-grid">
-                    {chosen.map((product) => (
-                      <figure className="barcode-label" key={product.id}>
-                        <BarcodeImage code={product.barcode} showText={false} className="barcode-label-image" />
-                      </figure>
-                    ))}
-                  </div>
+                <div className="barcode-preview-container" role="tabpanel">
+                  {chosen.length === 0 ? (
+                    <div className="barcode-preview-empty">
+                      <p>Belum ada produk dipilih. Pilih minimal satu produk di tab Daftar Produk.</p>
+                    </div>
+                  ) : (
+                    <div className="barcode-preview-sheet">
+                      <div className="barcode-preview-grid">
+                        {chosen.map((product) => (
+                          <figure className="barcode-label" key={product.id}>
+                            <BarcodeImage code={product.barcode} showText={false} className="barcode-label-image" />
+                          </figure>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
+            </>
           )}
 
           <div className="modal-footer">
-            <div className="modal-footer-left">
-              {mode === 'list' ? (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => setMode('preview')}
-                >
-                  <Eye size={16} /> Lihat Pratinjau
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => setMode('list')}
-                >
-                  <ListChecks size={16} /> Ubah Pilihan Produk
-                </button>
-              )}
-            </div>
-            <div className="modal-footer-right">
-              <button type="button" className="secondary-button" onClick={onClose}>
-                <X size={16} /> Tutup
-              </button>
-              <button
-                type="button"
-                className="primary-action"
-                disabled={chosen.length === 0}
-                onClick={downloadPng}
-                title="Unduh lembar barcode kasir sebagai berkas gambar PNG beresolusi tinggi"
-              >
-                <ImageSquare size={16} weight="bold" /> Unduh Gambar (PNG) {chosen.length > 0 ? `(${chosen.length})` : ''}
-              </button>
-            </div>
+            <button type="button" className="secondary-button" onClick={onClose}>
+              Tutup
+            </button>
+            <button
+              type="button"
+              className="primary-action"
+              disabled={chosen.length === 0}
+              onClick={downloadPng}
+              title="Unduh lembar barcode kasir sebagai berkas gambar PNG"
+            >
+              <ImageSquare size={16} weight="bold" /> Unduh Gambar (PNG){chosen.length > 0 ? ` (${chosen.length})` : ''}
+            </button>
           </div>
         </div>
       </div>
