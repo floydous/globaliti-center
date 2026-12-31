@@ -25,6 +25,7 @@ import {
   Table as TableIcon,
   ShoppingBag,
   ShoppingCart,
+  Sparkle,
   Trash,
   Wallet,
   X,
@@ -44,6 +45,7 @@ import FinanceView from './components/FinanceView'
 import PosNotesPanel from './components/PosNotesPanel'
 import AiView from './components/AiView'
 import FloatingAssistant from './components/FloatingAssistant'
+import UpdateButton from './components/UpdateButton'
 import SettingsView from './components/SettingsView'
 import {
   apiAdjustProductStock,
@@ -96,7 +98,8 @@ const CATALOG_SORTS: { id: CatalogSort; label: string }[] = [
   { id: 'inactive-first', label: 'Produk nonaktif di atas' },
 ]
 
-type View = 'pos' | 'products' | 'finance' | 'settings'
+type View = 'pos' | 'products' | 'finance' | 'ai' | 'settings'
+type StockReason = 'Stok masuk' | 'Stok keluar' | 'Koreksi stok' | 'Rusak atau hilang'
 type ProductForm = Omit<Product, 'id' | 'active' | 'price' | 'stock'> & {
   price: number | ''
   stock: number | ''
@@ -291,8 +294,8 @@ function GlobalitiApp() {
     stock: 10,
   })
   const [stockProduct, setStockProduct] = useState<Product | null>(null)
-  const [stockDelta, setStockDelta] = useState(0)
-  const [stockReason, setStockReason] = useState('Stok masuk')
+  const [stockDelta, setStockDelta] = useState('')
+  const [stockReason, setStockReason] = useState<StockReason>('Stok masuk')
   const [cart, setCart] = useState<SaleItem[]>([])
   const [paymentMethod, setPaymentMethod] = useState<'Tunai' | 'QRIS'>('Tunai')
   const [paymentHotkeys, setPaymentHotkeys] = useState<PaymentHotkeys>(restored.data.paymentHotkeys ?? defaultPaymentHotkeys)
@@ -970,20 +973,37 @@ function GlobalitiApp() {
 
   const openStockAdjustment = (product: Product) => {
     setStockProduct(product)
-    setStockDelta(0)
+    setStockDelta('')
     setStockReason('Stok masuk')
   }
 
+  const stockReasonMeta = {
+    'Stok masuk': { label: 'Jumlah masuk', hint: 'Menambah stok', placeholder: '10', min: 1, tone: 'positive' },
+    'Stok keluar': { label: 'Jumlah keluar', hint: 'Mengurangi stok', placeholder: '5', min: 1, tone: 'danger' },
+    'Rusak atau hilang': { label: 'Jumlah rusak / hilang', hint: 'Mengurangi stok', placeholder: '2', min: 1, tone: 'danger' },
+    'Koreksi stok': { label: 'Stok baru', hint: 'Hasil hitung fisik', placeholder: '17', min: 0, tone: 'signature' },
+  } as const
+
   const submitStockAdjustment = async (event: FormEvent) => {
     event.preventDefault()
-    if (!stockProduct || stockDelta === 0) return
-    const nextStock = stockProduct.stock + stockDelta
+    if (!stockProduct || stockDelta.trim() === '') return
+    const qty = Number(stockDelta)
+    const isCorrection = stockReason === 'Koreksi stok'
+    const isOut = stockReason === 'Stok keluar' || stockReason === 'Rusak atau hilang'
+    if (!Number.isInteger(qty) || (isCorrection ? qty < 0 : qty <= 0)) {
+      notify(isCorrection ? 'Stok baru harus berupa angka bulat 0 atau lebih' : 'Jumlah harus berupa angka bulat lebih dari 0')
+      return
+    }
+    const delta = isCorrection ? qty - stockProduct.stock : isOut ? -qty : qty
+    if (delta === 0) return
+    const nextStock = stockProduct.stock + delta
     if (nextStock < 0) {
       notify('Stok akhir tidak boleh negatif')
       return
     }
     if (serverOnlineRef.current) {
-      const res = await apiAdjustProductStock(stockProduct.id, { delta: stockDelta })
+      const payload = isCorrection ? { setStock: qty } : { delta }
+      const res = await apiAdjustProductStock(stockProduct.id, payload)
       if (!res.ok || !res.product) {
         notify(res.error || 'Gagal memperbarui stok')
         await refreshFromServer()
@@ -1195,7 +1215,7 @@ function GlobalitiApp() {
     return `${prefix}${Date.now()}-${batchIdCounterRef.current}`
   }
 
-  const handleAiAdjustStock = (productId: string, delta: number, reason: string): boolean => {
+  const handleAiAdjustStock = (productId: string, delta: number, _reason: string): boolean => {
     const amount = Number(delta)
     const currentProducts = localDataRef.current.products
     if (!currentProducts.some((p) => p.id === productId) || !Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 100000) return rejectAiAction()
@@ -1213,7 +1233,6 @@ function GlobalitiApp() {
         }
       })
     }
-    notify(`Stok diperbarui (${String(reason).slice(0, 60)}): ${amount > 0 ? '+' : ''}${amount} unit`)
     return true
   }
 
@@ -1245,7 +1264,6 @@ function GlobalitiApp() {
           setProducts((prev) => prev.map((p) => updatedMap.get(p.id) ?? p))
         }
         setSales((prev) => (prev.some((s) => s.id === res.sale!.id) ? prev : [res.sale!, ...prev]))
-        notify(`Transaksi penjualan ${res.sale.id} berhasil dicatat (${method}, ${formatRupiah(res.sale.total)})`)
       })
       return true
     }
@@ -1272,7 +1290,6 @@ function GlobalitiApp() {
     localDataRef.current = { ...localDataRef.current, products: nextProducts, sales: nextSales }
     setProducts(nextProducts)
     setSales(nextSales)
-    notify(`Transaksi penjualan ${sale.id} berhasil dicatat (${method}, ${formatRupiah(total)})`)
     return true
   }
 
@@ -1298,7 +1315,6 @@ function GlobalitiApp() {
         }
       })
     }
-    notify(`Beban ${label} (${formatRupiah(value)}) berhasil dicatat`)
     return true
   }
 
@@ -1318,7 +1334,6 @@ function GlobalitiApp() {
         }
       })
     }
-    notify(`Harga produk berhasil diperbarui`)
     return true
   }
 
@@ -1347,7 +1362,6 @@ function GlobalitiApp() {
         }
       })
     }
-    notify('Produk baru ditambahkan via asisten AI')
     return true
   }
 
@@ -1366,7 +1380,6 @@ function GlobalitiApp() {
         }
       })
     }
-    notify(`Hotkey pembayaran berhasil diubah: Tunai [${tunai}], QRIS [${qris}]`)
     return true
   }
 
@@ -1508,7 +1521,6 @@ function GlobalitiApp() {
         }
       })
     }
-    notify('Riwayat percakapan asisten telah dibersihkan')
   }
 
   const handleCommitAiMessages = (msgs: AiMessage[]) => {
@@ -1516,6 +1528,23 @@ function GlobalitiApp() {
     apiUpsertAiMessages(msgs).then((res) => {
       if (res.ok) noteRev(res.rev)
       else void refreshFromServer()
+    })
+  }
+
+  const handleReplaceAiMessages = (msgs: AiMessage[]) => {
+    if (!serverOnlineRef.current || msgs.length === 0) return
+    const [first, ...rest] = msgs
+    apiClearAiMessages(first).then((clearRes) => {
+      if (!clearRes.ok) {
+        void refreshFromServer()
+        return
+      }
+      noteRev(clearRes.rev)
+      if (rest.length === 0) return
+      apiUpsertAiMessages(rest).then((upsertRes) => {
+        if (upsertRes.ok) noteRev(upsertRes.rev)
+        else void refreshFromServer()
+      })
     })
   }
 
@@ -1624,6 +1653,11 @@ function GlobalitiApp() {
                 </div>
               )}
             </div>
+            <button className={view === 'ai' ? 'nav-item active' : 'nav-item'} onClick={() => setView('ai')}>
+              <span className="nav-indicator" aria-hidden="true" />
+              <Sparkle size={18} />
+              <span className="nav-label-text">Asisten AI</span>
+            </button>
             <button className={view === 'settings' ? 'nav-item active' : 'nav-item'} onClick={() => setView('settings')}>
               <span className="nav-indicator" aria-hidden="true" />
               <GearSix size={18} />
@@ -1636,30 +1670,34 @@ function GlobalitiApp() {
       <div className="app-column">
         <header className="topbar-globaliti">
           <div>
-            <h1>{view === 'pos' ? 'Kasir Toko' : view === 'products' ? 'Katalog & Stok' : view === 'finance' ? 'Laporan Keuangan' : 'Pengaturan'}</h1>
+            <h1>{view === 'pos' ? 'Kasir Toko' : view === 'products' ? 'Katalog & Stok' : view === 'finance' ? 'Laporan Keuangan' : view === 'ai' ? 'Asisten AI' : 'Pengaturan'}</h1>
           </div>
           <div className="topbar-actions">
+            <UpdateButton onError={notify} />
             <div className="date-chip">{new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
-            <FloatingAssistant onClearChat={handleClearChat} enabled={groqEnabled}>
-              <AiView variant="floating"
-                profile={profile}
-                products={products}
-                sales={sales}
-                expenses={expenses}
-                groqEnabled={groqEnabled}
-                messages={aiMessages}
-                paymentHotkeys={paymentHotkeys}
-                onUpdatePaymentHotkeys={handleAiUpdateHotkeys}
-                onUpdateMessages={setAiMessages}
-                onCommitMessages={handleCommitAiMessages}
-                onClearChat={handleClearChat}
-                onAdjustStock={handleAiAdjustStock}
-                onRecordSale={handleAiRecordSale}
-                onRecordExpense={handleAiRecordExpense}
-                onUpdatePrice={handleAiUpdatePrice}
-                onAddProduct={handleAiAddProduct}
-              />
-            </FloatingAssistant>
+            {view !== 'ai' && (
+              <FloatingAssistant onClearChat={handleClearChat} enabled={groqEnabled}>
+                <AiView variant="floating"
+                  profile={profile}
+                  products={products}
+                  sales={sales}
+                  expenses={expenses}
+                  groqEnabled={groqEnabled}
+                  messages={aiMessages}
+                  paymentHotkeys={paymentHotkeys}
+                  onUpdatePaymentHotkeys={handleAiUpdateHotkeys}
+                  onUpdateMessages={setAiMessages}
+                  onCommitMessages={handleCommitAiMessages}
+                  onReplaceMessages={handleReplaceAiMessages}
+                  onClearChat={handleClearChat}
+                  onAdjustStock={handleAiAdjustStock}
+                  onRecordSale={handleAiRecordSale}
+                  onRecordExpense={handleAiRecordExpense}
+                  onUpdatePrice={handleAiUpdatePrice}
+                  onAddProduct={handleAiAddProduct}
+                />
+              </FloatingAssistant>
+            )}
           </div>
         </header>
 
@@ -1987,6 +2025,29 @@ function GlobalitiApp() {
             />
           )}
 
+          {view === 'ai' && (
+            <AiView variant="page"
+              profile={profile}
+              products={products}
+              sales={sales}
+              expenses={expenses}
+              groqEnabled={groqEnabled}
+              messages={aiMessages}
+              paymentHotkeys={paymentHotkeys}
+              onUpdatePaymentHotkeys={handleAiUpdateHotkeys}
+              onUpdateMessages={setAiMessages}
+              onCommitMessages={handleCommitAiMessages}
+              onReplaceMessages={handleReplaceAiMessages}
+              onClearChat={handleClearChat}
+              onOpenSettings={() => setView('settings')}
+              onAdjustStock={handleAiAdjustStock}
+              onRecordSale={handleAiRecordSale}
+              onRecordExpense={handleAiRecordExpense}
+              onUpdatePrice={handleAiUpdatePrice}
+              onAddProduct={handleAiAddProduct}
+            />
+          )}
+
           {view === 'settings' && (
             <SettingsView
               onExportBackup={exportBackup}
@@ -2096,20 +2157,163 @@ function GlobalitiApp() {
         </div>
       )}
 
-      {stockProduct && (
-        <div className="modal-backdrop-globaliti" role="presentation" onClick={() => setStockProduct(null)}>
-          <form className="form-modal" role="dialog" aria-modal="true" aria-label={`Penyesuaian Stok ${stockProduct.name}`} onSubmit={submitStockAdjustment} onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><h2>{stockProduct.name}</h2><p className="modal-sub">Sesuaikan jumlah stok produk.</p></div><button type="button" className="modal-close" onClick={() => setStockProduct(null)} aria-label="Tutup"><X size={18} /></button></div>
-            <div className="modal-fields">
-              <div className="stock-preview"><span>Stok saat ini</span><strong>{stockProduct.stock}</strong></div>
-              <label className="field"><span>Perubahan stok</span><input type="number" value={stockDelta} onChange={(event) => setStockDelta(Number(event.target.value))} placeholder="Contoh: 10 atau -3" /></label>
-              <label className="field"><span>Alasan</span><select value={stockReason} onChange={(event) => setStockReason(event.target.value)}><option>Stok masuk</option><option>Stok keluar</option><option>Koreksi stok</option><option>Rusak atau hilang</option></select></label>
-              <div className="stock-next"><span>Stok setelah disimpan</span><strong>{stockProduct.stock + stockDelta}</strong></div>
-            </div>
-            <div className="modal-footer"><button type="button" className="secondary-button" onClick={() => setStockProduct(null)}>Batal</button><button className="modal-primary" type="submit"><Check size={17} weight="bold" /> Simpan stok</button></div>
-          </form>
-        </div>
-      )}
+      {stockProduct && (() => {
+        const meta = stockReasonMeta[stockReason]
+        const isCorrection = stockReason === 'Koreksi stok'
+        const isOut = stockReason === 'Stok keluar' || stockReason === 'Rusak atau hilang'
+        const raw = stockDelta.trim()
+        const parsed = raw === '' ? null : Number(raw)
+        const valid =
+          parsed !== null &&
+          Number.isInteger(parsed) &&
+          (isCorrection ? parsed >= 0 : parsed > 0)
+        const delta = !valid ? 0 : isCorrection ? parsed - stockProduct.stock : isOut ? -parsed : parsed
+        const nextStock = stockProduct.stock + delta
+        const added = delta > 0 ? delta : 0
+        const removed = delta < 0 ? Math.abs(delta) : 0
+        const isNegative = nextStock < 0
+        const canSubmit = valid && delta !== 0 && !isNegative
+        const thumbSrc = stockProduct.image || getProductImage(stockProduct.id)
+        const stepQuantity = (direction: -1 | 1) => {
+          if (raw === '' || parsed === null || !Number.isInteger(parsed)) {
+            if (isCorrection) {
+              setStockDelta(String(Math.max(0, stockProduct.stock + direction)))
+            } else {
+              setStockDelta(direction > 0 ? '1' : '')
+            }
+            return
+          }
+          const nextValue = parsed + direction
+          if (isCorrection) {
+            setStockDelta(String(Math.max(0, nextValue)))
+          } else {
+            setStockDelta(nextValue >= 1 ? String(nextValue) : '')
+          }
+        }
+        return (
+          <div className="modal-backdrop-globaliti" role="presentation" onClick={() => setStockProduct(null)}>
+            <form className="form-modal stock-modal" role="dialog" aria-modal="true" aria-label={`Penyesuaian Stok ${stockProduct.name}`} onSubmit={submitStockAdjustment} onClick={(event) => event.stopPropagation()}>
+              <div className="modal-header stock-modal-header">
+                <div className="stock-modal-product">
+                  <div
+                    className="stock-modal-thumb"
+                    style={thumbSrc ? { backgroundImage: `url(${thumbSrc})` } : undefined}
+                    aria-hidden="true"
+                  >
+                    {!thumbSrc && <Package size={18} />}
+                  </div>
+                  <div className="stock-modal-title-group">
+                    <h2>{stockProduct.name}</h2>
+                    <p className="stock-modal-meta">
+                      <span className="stock-modal-barcode">{stockProduct.barcode}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Stok {stockProduct.stock}</span>
+                    </p>
+                  </div>
+                </div>
+                <button type="button" className="modal-close" onClick={() => setStockProduct(null)} aria-label="Tutup"><X size={18} /></button>
+              </div>
+
+              <div className="stock-modal-body">
+                <fieldset className="stock-reason-fieldset">
+                  <legend>Alasan</legend>
+                  <div className="stock-reason-grid" role="radiogroup" aria-label="Alasan">
+                    {(
+                      [
+                        { value: 'Stok masuk', icon: Plus, tone: 'positive' },
+                        { value: 'Stok keluar', icon: Minus, tone: 'danger' },
+                        { value: 'Rusak atau hilang', icon: Prohibit, tone: 'danger' },
+                        { value: 'Koreksi stok', icon: ArrowsDownUp, tone: 'signature' },
+                      ] as const
+                    ).map(({ value, icon: Icon, tone }) => {
+                      const active = stockReason === value
+                      return (
+                        <label
+                          key={value}
+                          className={`stock-reason-option is-${tone}${active ? ' is-selected' : ''}`}
+                        >
+                          <input
+                            type="radio"
+                            name="stock-reason"
+                            value={value}
+                            checked={active}
+                            onChange={() => setStockReason(value)}
+                          />
+                          <Icon size={15} weight="bold" aria-hidden="true" />
+                          <span>{value}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </fieldset>
+
+                <div className="stock-qty-group">
+                  <div className="stock-qty-label-row">
+                    <label htmlFor="stock-qty-input">{meta.label}</label>
+                    <span className="stock-qty-hint">{meta.hint}</span>
+                  </div>
+                  <div className="stock-qty-control">
+                    <button
+                      type="button"
+                      className="stock-qty-step"
+                      onClick={() => stepQuantity(-1)}
+                      disabled={isCorrection && valid && parsed === 0}
+                      aria-label="Kurangi jumlah"
+                    >
+                      <Minus size={16} weight="bold" />
+                    </button>
+                    <input
+                      id="stock-qty-input"
+                      type="number"
+                      step="1"
+                      min={meta.min}
+                      value={stockDelta}
+                      onChange={(event) => setStockDelta(event.target.value)}
+                      placeholder={meta.placeholder}
+                    />
+                    <button
+                      type="button"
+                      className="stock-qty-step"
+                      onClick={() => stepQuantity(1)}
+                      aria-label="Tambah jumlah"
+                    >
+                      <Plus size={16} weight="bold" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className={`stock-next stock-summary${isNegative ? ' is-negative' : ''}`}>
+                  <div className="stock-summary-main">
+                    <span className="stock-summary-label">Stok setelah disimpan</span>
+                    <div className="stock-summary-equation">
+                      <span className="stock-summary-before">{stockProduct.stock}</span>
+                      <span className="stock-summary-arrow" aria-hidden="true">→</span>
+                      <strong className="stock-summary-after">{nextStock}</strong>
+                    </div>
+                  </div>
+                  <span
+                    className="stock-diff"
+                    aria-label={delta > 0 ? `Bertambah ${added}` : delta < 0 ? `Berkurang ${removed}` : 'Tidak berubah'}
+                  >
+                    <span className={`stock-diff-add${added > 0 ? ' is-active' : ''}`}>+{added}</span>
+                    <span className={`stock-diff-remove${removed > 0 ? ' is-active' : ''}`}>-{removed}</span>
+                  </span>
+                </div>
+                {isNegative && (
+                  <p className="stock-summary-error" role="alert">
+                    Melebihi stok saat ini ({stockProduct.stock}).
+                  </p>
+                )}
+              </div>
+
+              <div className="modal-footer stock-modal-footer">
+                <button type="button" className="secondary-button" onClick={() => setStockProduct(null)}>Batal</button>
+                <button className="modal-primary" type="submit" disabled={!canSubmit}><Check size={16} weight="bold" /> Simpan stok</button>
+              </div>
+            </form>
+          </div>
+        )
+      })()}
 
       {confirmResetAllStock && (
         <div className="modal-backdrop-globaliti" role="presentation" onClick={() => setConfirmResetAllStock(false)}>

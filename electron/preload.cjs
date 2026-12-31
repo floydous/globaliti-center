@@ -11,4 +11,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     switchToLocal: () => ipcRenderer.invoke('network:switch-to-local'),
     retryRemote: () => ipcRenderer.invoke('network:retry-remote'),
   },
+  updater: {
+    getState: () => ipcRenderer.invoke('updater:get-state'),
+    check: () => ipcRenderer.invoke('updater:check'),
+    downloadAndInstall: () => ipcRenderer.invoke('updater:download-and-install'),
+    onStateChange: (listener) => {
+      if (typeof listener !== 'function') return () => {}
+      const handler = (_event, nextState) => listener(nextState)
+      ipcRenderer.on('updater:state', handler)
+      return () => ipcRenderer.removeListener('updater:state', handler)
+    },
+  },
 })

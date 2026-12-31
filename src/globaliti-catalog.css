@@ -957,23 +957,369 @@
   padding: 0 10px;
 }
 
-.stock-preview,
-.stock-next {
+/* Stock adjustment dialog (scoped strictly to .stock-modal) */
+.stock-modal {
+  width: min(440px, 100%);
+  gap: 20px;
+}
+
+.stock-modal .stock-modal-header {
+  align-items: center;
+  padding-bottom: 16px;
+}
+
+.stock-modal .stock-modal-product {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.stock-modal .stock-modal-thumb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: 1px solid var(--gc-border);
+  border-radius: var(--gc-radius-sm);
+  background: var(--gc-surface-strong) center / contain no-repeat;
+  color: var(--gc-muted);
+}
+
+.stock-modal .stock-modal-title-group {
+  min-width: 0;
+  flex: 1;
+}
+
+.stock-modal .stock-modal-title-group h2 {
+  font-size: 16px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stock-modal .stock-modal-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 0;
+  color: var(--gc-muted);
+  font-size: 12.5px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-modal .stock-modal-barcode {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.stock-modal .stock-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.stock-modal .stock-reason-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.stock-modal .stock-reason-fieldset legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--gc-text);
+  font-size: var(--gc-fs-small);
+  font-weight: 500;
+}
+
+.stock-modal .stock-reason-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stock-modal .stock-reason-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--gc-border);
+  border-radius: var(--gc-radius-sm);
+  background: var(--gc-surface);
+  color: var(--gc-text);
+  font-size: var(--gc-fs-small);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color var(--gc-transition-fast),
+    background-color var(--gc-transition-fast),
+    color var(--gc-transition-fast);
+}
+
+.stock-modal .stock-reason-option:hover {
+  border-color: var(--gc-border-strong);
+  background: var(--gc-surface-strong);
+}
+
+.stock-modal .stock-reason-option:has(input:focus-visible) {
+  outline: 2px solid var(--gc-signature);
+  outline-offset: 1px;
+}
+
+.stock-modal .stock-reason-option input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.stock-modal .stock-reason-option svg {
+  flex-shrink: 0;
+  color: var(--gc-muted);
+  transition: color var(--gc-transition-fast);
+}
+
+.stock-modal .stock-reason-option.is-positive.is-selected {
+  border-color: var(--gc-positive);
+  background: var(--gc-positive-soft);
+}
+
+.stock-modal .stock-reason-option.is-positive.is-selected svg {
+  color: var(--gc-positive);
+}
+
+.stock-modal .stock-reason-option.is-danger.is-selected {
+  border-color: var(--gc-danger);
+  background: var(--gc-danger-soft);
+}
+
+.stock-modal .stock-reason-option.is-danger.is-selected svg {
+  color: var(--gc-danger);
+}
+
+.stock-modal .stock-reason-option.is-signature.is-selected {
+  border-color: var(--gc-signature);
+  background: var(--gc-signature-soft);
+}
+
+.stock-modal .stock-reason-option.is-signature.is-selected svg {
+  color: var(--gc-signature);
+}
+
+.stock-modal .stock-qty-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stock-modal .stock-qty-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stock-modal .stock-qty-label-row label {
+  color: var(--gc-text);
+  font-size: var(--gc-fs-small);
+  font-weight: 500;
+}
+
+.stock-modal .stock-qty-hint {
+  color: var(--gc-muted);
+  font-size: 12px;
+}
+
+.stock-modal .stock-qty-control {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: stretch;
+  height: 48px;
+  border: 1px solid var(--gc-border-strong);
+  border-radius: var(--gc-radius);
+  background: var(--gc-surface);
+  overflow: hidden;
+  transition: border-color var(--gc-transition-fast), box-shadow var(--gc-transition-fast);
+}
+
+.stock-modal .stock-qty-control:focus-within {
+  border-color: var(--gc-signature);
+  box-shadow: 0 0 0 3px rgba(15, 95, 150, 0.12);
+}
+
+.stock-modal .stock-qty-step {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: var(--gc-surface-strong);
+  color: var(--gc-text);
+  cursor: pointer;
+  transition: background-color var(--gc-transition-fast), color var(--gc-transition-fast);
+}
+
+.stock-modal .stock-qty-step:first-child {
+  border-right: 1px solid var(--gc-border);
+}
+
+.stock-modal .stock-qty-step:last-child {
+  border-left: 1px solid var(--gc-border);
+}
+
+.stock-modal .stock-qty-step:hover:not(:disabled) {
+  background: var(--gc-border);
+}
+
+.stock-modal .stock-qty-step:disabled {
+  color: var(--gc-muted);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stock-modal .stock-qty-control input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--gc-text);
+  font-size: 20px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+
+.stock-modal .stock-qty-control input::-webkit-outer-spin-button,
+.stock-modal .stock-qty-control input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.stock-modal .stock-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--gc-radius-sm);
-  background: var(--gc-surface-strong);
-  color: var(--gc-muted);
-  font-size: var(--gc-fs-small);
+  gap: 14px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--gc-rule);
+  border-radius: 0;
+  background: transparent;
 }
 
-.stock-preview strong,
-.stock-next strong {
+.stock-modal .stock-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.stock-modal .stock-summary-label {
+  color: var(--gc-muted);
+  font-size: 12.5px;
+}
+
+.stock-modal .stock-summary-equation {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-modal .stock-summary-before {
+  color: var(--gc-muted);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.stock-modal .stock-summary-arrow {
+  color: var(--gc-border-strong);
+  font-size: 14px;
+}
+
+.stock-modal .stock-summary-after {
   color: var(--gc-text);
+  font-size: 22px;
   font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.stock-modal .stock-summary.is-negative .stock-summary-after {
+  color: var(--gc-danger);
+}
+
+.stock-modal .stock-diff {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--gc-border);
+  border-radius: var(--gc-radius-sm);
+  background: var(--gc-surface-strong);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stock-modal .stock-diff-add {
+  color: var(--gc-positive);
+  opacity: 0.55;
+}
+
+.stock-modal .stock-diff-remove {
+  color: var(--gc-danger);
+  opacity: 0.55;
+}
+
+.stock-modal .stock-diff-add.is-active,
+.stock-modal .stock-diff-remove.is-active {
+  font-weight: 600;
+  opacity: 1;
+}
+
+.stock-modal .stock-summary-error {
+  margin: -10px 0 0;
+  color: var(--gc-danger);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.stock-modal .stock-modal-footer {
+  padding-top: 0;
+}
+
+@media (max-width: 420px) {
+  .stock-modal .stock-reason-grid {
+    gap: 6px;
+  }
+
+  .stock-modal .stock-reason-option {
+    padding: 8px 10px;
+    font-size: 12.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stock-modal .stock-reason-option,
+  .stock-modal .stock-reason-option svg,
+  .stock-modal .stock-qty-control,
+  .stock-modal .stock-qty-step {
+    transition: none;
+  }
 }
 
 .modal-footer {

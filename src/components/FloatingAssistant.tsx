@@ -27,7 +27,11 @@ export default function FloatingAssistant({
     if (!enabled) return
     if (open) return close()
     setOpen(true)
-    requestAnimationFrame(() => panel.current?.querySelector<HTMLInputElement>('input')?.focus())
+    requestAnimationFrame(() => {
+      const list = panel.current?.querySelector<HTMLElement>('.ai-messages-list')
+      if (list) list.scrollTop = list.scrollHeight
+      panel.current?.querySelector<HTMLInputElement>('input')?.focus()
+    })
   }
   return (
     <>

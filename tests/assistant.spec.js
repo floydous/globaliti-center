@@ -9,7 +9,7 @@ for (const [width, height] of [[320,568],[390,844],[768,1024],[1024,768],[1440,9
     // Isolated browser context; force local fallback without using a real credential.
     await useLocalAssistant(page)
     await page.goto('http://127.0.0.1:4173')
-    await expect(page.locator('.sidebar')).not.toContainText('Asisten AI')
+    await expect(page.locator('.sidebar')).toContainText('Asisten AI')
     const launcher = page.getByRole('button', { name: 'Buka asisten Globaliti', exact: true })
     await launcher.click()
     const input = page.getByRole('textbox', { name: 'Pesan untuk asisten' })
@@ -44,3 +44,162 @@ for (const [width, height] of [[320,568],[390,844],[768,1024],[1024,768],[1440,9
     expect(errors).toEqual([])
   })
 }
+
+test('full-page Asisten AI tab renders ledger confirmation card cleanly on desktop and mobile', async ({ page }) => {
+  await useLocalAssistant(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('http://127.0.0.1:4173')
+
+  // Open Asisten AI from the sidebar
+  await page.locator('.sidebar').getByRole('button', { name: 'Asisten AI', exact: true }).click()
+  await expect(page.locator('.topbar-globaliti h1')).toHaveText('Asisten AI')
+  await expect(page.locator('.ai-page-full')).toBeVisible()
+  // Floating launcher hides while on the full-page AI tab
+  await expect(page.getByRole('button', { name: 'Buka asisten Globaliti', exact: true })).toHaveCount(0)
+
+  // Quick-start prompt suggestions are visible on a fresh chat
+  const promptBtn = page.getByRole('button', { name: 'Produk apa yang stoknya menipis?' })
+  await expect(promptBtn).toBeVisible()
+
+  // Trigger a record_sale confirmation card
+  const input = page.getByRole('textbox', { name: 'Pesan untuk asisten' })
+  await input.fill('Catat penjualan 2 Aice Crispy Balls QRIS')
+  await input.press('Enter')
+
+  const card = page.locator('.tool-call-card').first()
+  await expect(card).toBeVisible()
+  await expect(card.locator('.proposal-ledger')).toBeVisible()
+  await expect(card.locator('.proposal-tag')).toHaveCount(0)
+
+  // Check right-aligned footer and zero horizontal overflow on desktop
+  const desktopMetrics = await page.evaluate(() => {
+    const doc = document.documentElement
+    const cardEl = document.querySelector('.tool-call-card')
+    const footer = cardEl?.querySelector('.proposal-footer-actions')
+    return {
+      docOverflow: doc.scrollWidth - doc.clientWidth,
+      cardOverflow: cardEl ? cardEl.scrollWidth - cardEl.clientWidth : 0,
+      footerJustify: footer ? getComputedStyle(footer).justifyContent : null,
+    }
+  })
+  expect(desktopMetrics.docOverflow).toBeLessThanOrEqual(0)
+  expect(desktopMetrics.cardOverflow).toBeLessThanOrEqual(0)
+  expect(desktopMetrics.footerJustify).toBe('flex-end')
+
+  // Apply and confirm settled state replaces buttons cleanly without popping a blocking notice modal
+  await card.getByRole('button', { name: 'Terapkan Perubahan' }).click()
+  await expect(card).toContainText('Telah Diterapkan')
+  await expect(card.locator('.proposal-footer-settled.applied')).toBeVisible()
+  await expect(page.locator('.notice-modal-dialog')).toHaveCount(0)
+
+  // Also verify mobile width has zero horizontal overflow
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(150)
+  const mobileOverflow = await page.evaluate(() => {
+    const doc = document.documentElement
+    const cardEl = document.querySelector('.tool-call-card')
+    return {
+      docOverflow: doc.scrollWidth - doc.clientWidth,
+      cardOverflow: cardEl ? cardEl.scrollWidth - cardEl.clientWidth : 0,
+    }
+  })
+  expect(mobileOverflow.docOverflow).toBeLessThanOrEqual(0)
+  expect(mobileOverflow.cardOverflow).toBeLessThanOrEqual(0)
+})
+
+test('MarkdownContent renders GFM tables cleanly without raw pipes on desktop and mobile', async ({ page }) => {
+  await page.route('**/api/groq-key', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ configured: true, masked: 'gsk_...test' }) })
+  )
+  await page.route('**/api/groq/chat', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        choices: [{
+          message: {
+            content: [
+              'Berikut daftar produk aktif di katalog Anda:',
+              '',
+              '| ID | Nama Produk | Stok | Harga Jual |',
+              '| ---- | ---------- | ---: | ---: |',
+              '| p1 | Matcha Cup | 22 | Rp 8.000 |',
+              '| p2 | Vanilla Cone | 17 | Rp 7.000 |',
+              '| p3 | **Cokelat Stick** | 27 | Rp 5.000 |',
+              '',
+              '> Total **3 produk** ditampilkan.',
+            ].join('\n'),
+          },
+        }],
+      }),
+    })
+  )
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('http://127.0.0.1:4173')
+  await page.locator('.sidebar').getByRole('button', { name: 'Asisten AI', exact: true }).click()
+  const input = page.getByRole('textbox', { name: 'Pesan untuk asisten' })
+  await input.fill('Tampilkan daftar produk')
+  await input.press('Enter')
+
+  const table = page.locator('.md-table')
+  await expect(table).toBeVisible()
+  await expect(table.locator('thead th')).toHaveCount(4)
+  await expect(table.locator('tbody tr')).toHaveCount(3)
+  await expect(table.locator('tbody td').nth(3)).toHaveAttribute('data-align', 'right')
+  await expect(table.locator('tbody strong')).toHaveText('Cokelat Stick')
+  await expect(page.locator('.md-blockquote')).toContainText('Total 3 produk ditampilkan.')
+  const bubbleText = await page.locator('.ai-bubble-text').last().textContent()
+  expect(bubbleText).not.toContain('| ---- |')
+  expect(bubbleText).not.toContain('| p1 |')
+
+  const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(desktopOverflow).toBeLessThanOrEqual(0)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(150)
+  const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(mobileOverflow).toBeLessThanOrEqual(0)
+})
+
+test('user messages hide avatar/username, show time only, and reveal copy/edit on hover', async ({ page }) => {
+  await useLocalAssistant(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('http://127.0.0.1:4173')
+  await page.locator('.sidebar').getByRole('button', { name: 'Asisten AI', exact: true }).click()
+
+  const input = page.getByRole('textbox', { name: 'Pesan untuk asisten' })
+  await input.fill('Berapa stok Matcha Cup?')
+  await input.press('Enter')
+
+  const userBubble = page.locator('.ai-message-bubble.user-side').first()
+  await expect(userBubble).toBeVisible()
+  await expect(userBubble.locator('.ai-avatar')).toHaveCount(0)
+  await expect(userBubble).not.toContainText('Pengelola')
+  await expect(userBubble.locator('.ai-user-time')).toBeVisible()
+
+  const actions = userBubble.locator('.ai-user-actions')
+  await expect(actions).toHaveCSS('opacity', '0')
+
+  await userBubble.hover()
+  await expect(actions).toHaveCSS('opacity', '1')
+
+  // Copy button feedback
+  await userBubble.getByRole('button', { name: 'Salin pesan' }).click()
+  await expect(userBubble.getByRole('button', { name: 'Pesan disalin' })).toBeVisible()
+
+  // Edit inline and resend
+  await userBubble.getByRole('button', { name: 'Edit pesan' }).click()
+  const editBox = userBubble.getByRole('textbox', { name: 'Edit pesan' })
+  await expect(editBox).toBeFocused()
+  await editBox.fill('Berapa stok Vanilla Cone?')
+  await userBubble.getByRole('button', { name: 'Kirim Ulang' }).click()
+
+  await expect(page.locator('.ai-message-bubble.user-side').first()).toContainText('Berapa stok Vanilla Cone?')
+  await expect(page.locator('.ai-message-bubble.assistant-side').last()).toContainText('Vanilla Cone')
+
+  // Clear chat resets quietly without popping a blocking notice modal
+  await page.getByRole('button', { name: 'Bersihkan Chat' }).click()
+  await expect(page.locator('.ai-message-bubble.user-side')).toHaveCount(0)
+  await expect(page.locator('.notice-modal-dialog')).toHaveCount(0)
+})

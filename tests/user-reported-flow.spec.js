@@ -75,6 +75,73 @@ test('user conversation flow: restock recognition, conversation memory, and larg
   await expect(modal).toBeVisible()
   await expect(modal).toContainText('61')
 
+  const deltaInput = modal.getByLabel('Jumlah masuk')
+  const nextStock = modal.locator('.stock-summary-after')
+  const diffAdd = modal.locator('.stock-diff-add')
+  const diffRemove = modal.locator('.stock-diff-remove')
+  const saveBtn = modal.getByRole('button', { name: 'Simpan stok' })
+  await expect(deltaInput).toHaveValue('')
+  await expect(nextStock).toHaveText('61')
+  await expect(diffAdd).toHaveText('+0')
+  await expect(diffRemove).toHaveText('-0')
+  await expect(saveBtn).toBeDisabled()
+
+  await deltaInput.fill('0')
+  await deltaInput.press('Backspace')
+  await expect(deltaInput).toHaveValue('')
+
+  // Stepper + button works from empty
+  await modal.getByRole('button', { name: 'Tambah jumlah' }).click()
+  await expect(deltaInput).toHaveValue('1')
+  await expect(diffAdd).toHaveText('+1')
+  await expect(nextStock).toHaveText('62')
+
+  // Stok masuk adds
+  await deltaInput.fill('12')
+  await expect(diffAdd).toHaveText('+12')
+  await expect(diffRemove).toHaveText('-0')
+  await expect(nextStock).toHaveText('73')
+  await expect(saveBtn).toBeEnabled()
+
+  // Switching to Stok keluar flips indicator and subtracts
+  await modal.getByRole('radio', { name: 'Stok keluar' }).click()
+  await expect(modal.getByLabel('Jumlah keluar')).toHaveValue('12')
+  await expect(diffAdd).toHaveText('+0')
+  await expect(diffRemove).toHaveText('-12')
+  await expect(nextStock).toHaveText('49')
+
+  // Exceeding current stock shows alert and disables save
+  await modal.getByLabel('Jumlah keluar').fill('70')
+  await expect(nextStock).toHaveText('-9')
+  await expect(modal.getByRole('alert')).toContainText('Melebihi stok saat ini (61)')
+  await expect(saveBtn).toBeDisabled()
+
+  // Rusak atau hilang also subtracts
+  await modal.getByRole('radio', { name: 'Rusak atau hilang' }).click()
+  await modal.getByLabel('Jumlah rusak / hilang').fill('12')
+  await expect(diffAdd).toHaveText('+0')
+  await expect(diffRemove).toHaveText('-12')
+  await expect(nextStock).toHaveText('49')
+
+  // Koreksi stok sets exact target stock and computes diff from current stock (61)
+  await modal.getByRole('radio', { name: 'Koreksi stok' }).click()
+  const correctionInput = modal.getByLabel('Stok baru')
+  await correctionInput.fill('44')
+  await expect(diffAdd).toHaveText('+0')
+  await expect(diffRemove).toHaveText('-17')
+  await expect(nextStock).toHaveText('44')
+
+  await correctionInput.fill('70')
+  await expect(diffAdd).toHaveText('+9')
+  await expect(diffRemove).toHaveText('-0')
+  await expect(nextStock).toHaveText('70')
+
+  await correctionInput.fill('')
+  await expect(diffAdd).toHaveText('+0')
+  await expect(diffRemove).toHaveText('-0')
+  await expect(nextStock).toHaveText('61')
+  await expect(saveBtn).toBeDisabled()
+
   await modal.getByRole('button', { name: 'Batal' }).click()
   await expect(modal).toBeHidden()
 

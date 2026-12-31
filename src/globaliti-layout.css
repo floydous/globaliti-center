@@ -320,6 +320,88 @@
   font-weight: 500;
 }
 
+.update-btn {
+  position: relative;
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--gc-radius-sm);
+  font-size: var(--gc-fs-small);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--gc-transition-fast), border-color var(--gc-transition-fast), color var(--gc-transition-fast);
+}
+
+.update-btn.is-available {
+  background: var(--gc-signature);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.update-btn.is-available:hover {
+  background: var(--gc-signature-dark);
+}
+
+.update-btn.is-available:focus-visible,
+.update-btn.is-error:focus-visible {
+  outline: 2px solid var(--gc-signature);
+  outline-offset: 2px;
+}
+
+.update-btn.is-downloading,
+.update-btn.is-busy {
+  border-color: var(--gc-border-strong);
+  background: #ffffff;
+  color: var(--gc-signature);
+  cursor: default;
+}
+
+.update-btn-progress {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--gc-signature-soft);
+  transition: width 160ms linear;
+  pointer-events: none;
+}
+
+.update-btn-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.update-btn.is-error {
+  border-color: var(--gc-danger);
+  background: var(--gc-danger-soft);
+  color: var(--gc-danger);
+  cursor: pointer;
+}
+
+.update-btn.is-error:hover {
+  filter: brightness(0.97);
+}
+
+@media (max-width: 480px) {
+  .update-btn-detail {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-btn,
+  .update-btn-progress {
+    transition: none;
+  }
+}
+
 /* ===== Canvas: the white sheet ===== */
 
 .app-main {

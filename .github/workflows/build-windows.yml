@@ -1,0 +1,147 @@
+name: Build Windows Installer
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build-windows:
+    name: Build NSIS (.exe)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Write build metadata
+        shell: pwsh
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+          $meta = [ordered]@{
+            commitSha = $env:COMMIT_SHA
+            shortSha  = $env:COMMIT_SHA.Substring(0, 7)
+            refName   = $env:REF_NAME
+            refType   = $env:REF_TYPE
+            version   = $pkg.version
+            builtAt   = (Get-Date).ToUniversalTime().ToString('o')
+          }
+          $meta | ConvertTo-Json | Set-Content -LiteralPath 'build/build-info.json' -Encoding utf8NoBOM
+          Write-Host "Wrote build/build-info.json for $($meta.refName) ($($meta.shortSha))"
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Package Windows installer (.exe)
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Verify installer outputs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exeFiles = @(Get-ChildItem -Path release -File -Filter '*.exe')
+          if ($exeFiles.Count -eq 0) {
+            throw 'No .exe installer found in release/.'
+          }
+          if ($exeFiles.Count -ne 1) {
+            throw "Expected 1 .exe installer for direct artifact upload, found $($exeFiles.Count)."
+          }
+          $allFiles = @(Get-ChildItem -Path release -File | Where-Object {
+            $_.Extension -in '.exe', '.blockmap' -or $_.Name -eq 'latest.yml'
+          })
+          Write-Host 'Artifacts to publish:'
+          $allFiles | ForEach-Object { Write-Host " - $($_.Name) ($([math]::Round($_.Length / 1MB, 1)) MB)" }
+
+      - name: Upload installer artifact (.exe)
+        uses: actions/upload-artifact@v7
+        with:
+          path: release/*.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assets = @(Get-ChildItem -Path release -File |
+            Where-Object { $_.Extension -in '.exe', '.blockmap' -or $_.Name -eq 'latest.yml' } |
+            Select-Object -ExpandProperty FullName)
+          if ($assets.Count -eq 0) {
+            throw 'No release assets found in release/.'
+          }
+
+          $isVersionTag = ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME.StartsWith('v'))
+          $shortSha = $env:COMMIT_SHA.Substring(0, 7)
+          $commitMarker = "<!-- commit:$env:COMMIT_SHA -->"
+
+          if ($isVersionTag) {
+            $tag = $env:REF_NAME
+            $notes = "Globaliti Creative Center $tag (``$shortSha``).`n`n$commitMarker"
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -eq 0) {
+              gh release upload $tag @assets --clobber
+              if ($LASTEXITCODE -ne 0) { throw "Failed to upload assets to release $tag." }
+              gh release edit $tag --notes $notes
+              if ($LASTEXITCODE -ne 0) { throw "Failed to update notes for release $tag." }
+            } else {
+              gh release create $tag @assets --title "Globaliti Creative Center $tag" --notes $notes --generate-notes
+              if ($LASTEXITCODE -ne 0) { throw "Failed to create release $tag." }
+            }
+          } else {
+            $tag = 'latest-build'
+            $notes = "Automated Windows x64 NSIS build from ``$env:REF_NAME`` (``$shortSha``).`n`n$commitMarker"
+
+            git tag -f $tag $env:COMMIT_SHA
+            if ($LASTEXITCODE -ne 0) { throw "Failed to update tag $tag." }
+            git push origin $tag --force
+            if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $tag." }
+
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -eq 0) {
+              $existingAssets = gh release view $tag --json assets --jq '.assets[].name'
+              if ($LASTEXITCODE -ne 0) { throw "Failed to list existing assets for $tag." }
+              foreach ($assetName in $existingAssets) {
+                if ($assetName) {
+                  gh release delete-asset $tag $assetName -y
+                  if ($LASTEXITCODE -ne 0) { throw "Failed to delete stale asset $assetName." }
+                }
+              }
+              gh release upload $tag @assets --clobber
+              if ($LASTEXITCODE -ne 0) { throw "Failed to upload assets to $tag." }
+              gh release edit $tag --title "Latest Build ($shortSha)" --notes $notes --prerelease
+              if ($LASTEXITCODE -ne 0) { throw "Failed to edit release $tag." }
+            } else {
+              gh release create $tag @assets --title "Latest Build ($shortSha)" --notes $notes --prerelease
+              if ($LASTEXITCODE -ne 0) { throw "Failed to create release $tag." }
+            }
+          }

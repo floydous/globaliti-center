@@ -101,6 +101,21 @@ export type NetworkActionResult = {
   lastRemoteError?: string
 }
 
+export interface AppUpdateState {
+  status: 'idle' | 'checking' | 'available' | 'up-to-date' | 'downloading' | 'verifying' | 'installing' | 'error'
+  progress: number
+  downloadedBytes: number
+  totalBytes: number
+  label: string
+  tagName: string
+  assetName: string
+  size: number
+  commitSha: string
+  htmlUrl: string
+  error: string
+  currentVersion: string
+}
+
 declare global {
   interface Window {
     electronAPI?: {
@@ -119,6 +134,12 @@ declare global {
         connectRemote: (rawUrl: string) => Promise<NetworkActionResult>
         switchToLocal: () => Promise<NetworkActionResult>
         retryRemote: () => Promise<NetworkActionResult>
+      }
+      updater?: {
+        getState: () => Promise<AppUpdateState | null>
+        check: () => Promise<{ ok: boolean; state?: AppUpdateState; error?: string }>
+        downloadAndInstall: () => Promise<{ ok: boolean; error?: string }>
+        onStateChange: (listener: (state: AppUpdateState) => void) => () => void
       }
     }
   }

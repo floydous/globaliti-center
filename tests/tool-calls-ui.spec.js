@@ -174,6 +174,8 @@ test('F-A1 & F-A2: prompt separates today vs all-time and includes precomputed H
   // All-time clearly labeled separately (revenue 29.000)
   expect(capturedSystemPrompt).toContain('Ringkasan Akumulasi Seluruh Periode')
   expect(capturedSystemPrompt).toContain('29.000')
+  expect(capturedSystemPrompt).toContain('GitHub-Flavored Markdown')
+  expect(capturedSystemPrompt).toContain('Do NOT output raw HTML tags')
   expect(capturedSystemPrompt).not.toContain('\u2014')
 })
 

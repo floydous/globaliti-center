@@ -33,7 +33,7 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844]]) {
     await page.goto('http://127.0.0.1:4173')
     await page.waitForTimeout(400)
 
-    for (const view of ['Kasir POS', 'Katalog & Stok', 'Laporan Keuangan', 'Pengaturan']) {
+    for (const view of ['Kasir POS', 'Katalog & Stok', 'Laporan Keuangan', 'Asisten AI', 'Pengaturan']) {
       await page.getByRole('button', { name: view, exact: true }).click()
       await page.waitForTimeout(300)
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))

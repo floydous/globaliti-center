@@ -4,6 +4,7 @@ import http from 'node:http'
 import https from 'node:https'
 import fs from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createAppUpdater } from './updater.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = 4173
@@ -22,6 +23,7 @@ let localServer = null
 let serveModule = null
 let tray = null
 let isQuitting = false
+let appUpdater = null
 let networkConfig = { mode: 'local', remoteUrl: '' }
 let activeAppOrigin = LOCAL_ORIGIN
 let lastRemoteError = ''
@@ -628,9 +630,51 @@ ipcMain.handle('network:retry-remote', async (event) => {
   return { ok: true, url: health.url }
 })
 
+ipcMain.handle('updater:get-state', (event) => {
+  const frameUrl = event?.senderFrame?.url || ''
+  if (!isAppOrigin(frameUrl) && !isLocalFrame(event)) {
+    return null
+  }
+  return appUpdater ? appUpdater.getState() : null
+})
+
+ipcMain.handle('updater:check', async (event) => {
+  const frameUrl = event?.senderFrame?.url || ''
+  if (!isAppOrigin(frameUrl) && !isLocalFrame(event)) {
+    return { ok: false, error: 'Permintaan tidak diizinkan.' }
+  }
+  if (!appUpdater) return { ok: false, error: 'Layanan pembaruan belum siap.' }
+  const state = await appUpdater.checkForUpdates({ silent: false })
+  return { ok: true, state }
+})
+
+ipcMain.handle('updater:download-and-install', async (event) => {
+  const frameUrl = event?.senderFrame?.url || ''
+  if (!isAppOrigin(frameUrl) && !isLocalFrame(event)) {
+    return { ok: false, error: 'Permintaan tidak diizinkan.' }
+  }
+  if (!appUpdater) return { ok: false, error: 'Layanan pembaruan belum siap.' }
+  return appUpdater.downloadAndInstall()
+})
+
 if (gotLock) {
   app.whenReady().then(async () => {
+    appUpdater = createAppUpdater({
+      app,
+      onStateChange: (nextState) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('updater:state', nextState)
+        }
+      },
+      onBeforeInstall: async () => {
+        isQuitting = true
+        appUpdater?.stopAutoCheck()
+        destroyTray()
+        await stopLocalServer().catch(() => {})
+      },
+    })
     await createWindow()
+    appUpdater.startAutoCheck()
 
     app.on('activate', async () => {
       if (BrowserWindow.getAllWindows().length === 0) {
@@ -644,6 +688,7 @@ if (gotLock) {
 
 app.on('before-quit', () => {
   isQuitting = true
+  appUpdater?.stopAutoCheck()
   destroyTray()
   stopLocalServer().catch(() => {})
 })
