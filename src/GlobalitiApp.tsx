@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import {
   ArrowsDownUp,
   Barcode,
+  Broom,
   CaretDown,
   CaretLeft,
   CaretLineLeft,
@@ -1577,47 +1578,46 @@ function GlobalitiApp() {
     <div className="globaliti-shell" ref={shellRef}>
       {storageError && <div role="alert" className="storage-warning">{storageError}</div>}
       <aside className="sidebar" ref={sidebarRef}>
-        <div className="brand-lockup brand-card">
+        <div className="brand-lockup brand-card" title="SMKS TI Bali Global Denpasar — Globaliti Creative Center">
           <div className="brand-tile">
-            <img src="/globaliti-creative-center-icon.png" alt="Globaliti Creative Center" width={38} height={38} />
+            <img src="/globaliti-creative-center-icon.png" alt="Globaliti Creative Center" width={24} height={24} />
           </div>
-          <div className="brand-info">
-            <span className="brand-school">SMKS TI BALI GLOBAL</span>
-            <div className="brand-heading">
-              <strong>Globaliti</strong>
-              <span className="brand-badge">POS</span>
-            </div>
-            <span className="brand-sub">Creative Center</span>
-          </div>
+          <strong className="brand-name">Globaliti POS</strong>
         </div>
         <nav className="sidebar-nav-container" aria-label="Navigasi Utama">
           <div className="sidebar-section">
             <span className="sidebar-label">Operasional</span>
-            <button className={view === 'pos' ? 'nav-item active' : 'nav-item'} onClick={() => setView('pos')}>
-              <span className="nav-indicator" aria-hidden="true" />
-              <ShoppingCart size={18} />
+            <button
+              className={view === 'pos' ? 'nav-item active' : 'nav-item'}
+              aria-current={view === 'pos' ? 'page' : undefined}
+              onClick={() => setView('pos')}
+            >
+              <ShoppingCart size={16} />
               <span className="nav-label-text">Kasir POS</span>
             </button>
-            <button className={view === 'products' ? 'nav-item active' : 'nav-item'} onClick={() => setView('products')}>
-              <span className="nav-indicator" aria-hidden="true" />
-              <Cube size={18} />
+            <button
+              className={view === 'products' ? 'nav-item active' : 'nav-item'}
+              aria-current={view === 'products' ? 'page' : undefined}
+              onClick={() => setView('products')}
+            >
+              <Cube size={16} />
               <span className="nav-label-text">Katalog & Stok</span>
             </button>
           </div>
           <div className="sidebar-section">
-            <span className="sidebar-label">Pembukuan & Kendali</span>
+            <span className="sidebar-label">Pembukuan</span>
             <div className={view === 'finance' ? 'sidebar-nav-group is-active' : 'sidebar-nav-group'}>
               <div className="nav-item-composite">
                 <button
                   type="button"
                   className={view === 'finance' ? 'nav-item active has-children' : 'nav-item has-children'}
+                  aria-current={view === 'finance' ? 'page' : undefined}
                   onClick={() => {
                     setView('finance')
                     setFinanceExpanded(true)
                   }}
                 >
-                  <span className="nav-indicator" aria-hidden="true" />
-                  <FileText size={18} />
+                  <FileText size={16} />
                   <span className="nav-label-text">Laporan Keuangan</span>
                 </button>
                 <button
@@ -1630,7 +1630,7 @@ function GlobalitiApp() {
                     setFinanceExpanded((prev) => !prev)
                   }}
                 >
-                  <CaretDown size={14} />
+                  <CaretDown size={13} />
                 </button>
               </div>
               {financeExpanded && (
@@ -1638,6 +1638,7 @@ function GlobalitiApp() {
                   <button
                     type="button"
                     className={view === 'finance' && financeTab === 'laba_rugi' ? 'nav-subitem active' : 'nav-subitem'}
+                    aria-current={view === 'finance' && financeTab === 'laba_rugi' ? 'page' : undefined}
                     onClick={() => {
                       setView('finance')
                       setFinanceTab('laba_rugi')
@@ -1648,6 +1649,7 @@ function GlobalitiApp() {
                   <button
                     type="button"
                     className={view === 'finance' && financeTab === 'neraca' ? 'nav-subitem active' : 'nav-subitem'}
+                    aria-current={view === 'finance' && financeTab === 'neraca' ? 'page' : undefined}
                     onClick={() => {
                       setView('finance')
                       setFinanceTab('neraca')
@@ -1658,6 +1660,7 @@ function GlobalitiApp() {
                   <button
                     type="button"
                     className={view === 'finance' && financeTab === 'penjualan' ? 'nav-subitem active' : 'nav-subitem'}
+                    aria-current={view === 'finance' && financeTab === 'penjualan' ? 'page' : undefined}
                     onClick={() => {
                       setView('finance')
                       setFinanceTab('penjualan')
@@ -1668,6 +1671,7 @@ function GlobalitiApp() {
                   <button
                     type="button"
                     className={view === 'finance' && financeTab === 'beban' ? 'nav-subitem active' : 'nav-subitem'}
+                    aria-current={view === 'finance' && financeTab === 'beban' ? 'page' : undefined}
                     onClick={() => {
                       setView('finance')
                       setFinanceTab('beban')
@@ -1678,14 +1682,23 @@ function GlobalitiApp() {
                 </div>
               )}
             </div>
-            <button className={view === 'ai' ? 'nav-item active' : 'nav-item'} onClick={() => setView('ai')}>
-              <span className="nav-indicator" aria-hidden="true" />
-              <Sparkle size={18} />
+            <button
+              className={view === 'ai' ? 'nav-item active' : 'nav-item'}
+              aria-current={view === 'ai' ? 'page' : undefined}
+              onClick={() => setView('ai')}
+            >
+              <Sparkle size={16} />
               <span className="nav-label-text">Asisten AI</span>
             </button>
-            <button className={view === 'settings' ? 'nav-item active' : 'nav-item'} onClick={() => setView('settings')}>
-              <span className="nav-indicator" aria-hidden="true" />
-              <GearSix size={18} />
+          </div>
+          <div className="sidebar-footer">
+            <span className="sidebar-label">Sistem</span>
+            <button
+              className={view === 'settings' ? 'nav-item active' : 'nav-item'}
+              aria-current={view === 'settings' ? 'page' : undefined}
+              onClick={() => setView('settings')}
+            >
+              <GearSix size={16} />
               <span className="nav-label-text">Pengaturan</span>
             </button>
           </div>
@@ -1698,6 +1711,18 @@ function GlobalitiApp() {
             <h1>{view === 'pos' ? 'Kasir Toko' : view === 'products' ? 'Katalog & Stok' : view === 'finance' ? 'Laporan Keuangan' : view === 'ai' ? 'Asisten AI' : 'Pengaturan'}</h1>
           </div>
           <div className="topbar-actions">
+            {view === 'ai' && (
+              <button
+                type="button"
+                className="topbar-action-btn"
+                aria-label="Bersihkan Chat"
+                title="Bersihkan riwayat percakapan"
+                onClick={handleClearChat}
+              >
+                <Broom size={14} aria-hidden="true" />
+                <span>Bersihkan Chat</span>
+              </button>
+            )}
             <UpdateButton onError={notify} />
             <div className="date-chip">{new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
             {view !== 'ai' && (
@@ -1714,7 +1739,6 @@ function GlobalitiApp() {
                   onUpdateMessages={setAiMessages}
                   onCommitMessages={handleCommitAiMessages}
                   onReplaceMessages={handleReplaceAiMessages}
-                  onClearChat={handleClearChat}
                   onAdjustStock={handleAiAdjustStock}
                   onRecordSale={handleAiRecordSale}
                   onRecordExpense={handleAiRecordExpense}
@@ -2065,8 +2089,6 @@ function GlobalitiApp() {
               onUpdateMessages={setAiMessages}
               onCommitMessages={handleCommitAiMessages}
               onReplaceMessages={handleReplaceAiMessages}
-              onClearChat={handleClearChat}
-              onOpenSettings={() => setView('settings')}
               onAdjustStock={handleAiAdjustStock}
               onRecordSale={handleAiRecordSale}
               onRecordExpense={handleAiRecordExpense}

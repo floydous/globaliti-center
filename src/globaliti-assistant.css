@@ -2,7 +2,7 @@
 
 .assistant-launcher {
   display: inline-flex;
-  min-height: 30px;
+  height: 28px;
   align-items: center;
   gap: 7px;
   padding: 0 10px;
@@ -40,12 +40,12 @@
 
 .assistant-panel {
   position: fixed;
-  top: 56px;
+  top: calc(var(--gc-topbar-height) + 4px);
   right: 8px;
   z-index: 70;
   display: flex;
   width: min(420px, calc(var(--gc-vw) - 16px));
-  height: min(620px, calc(var(--gc-vh) - 72px));
+  height: min(620px, calc(var(--gc-vh) - var(--gc-topbar-height) - 12px));
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--gc-border);

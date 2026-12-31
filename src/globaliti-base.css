@@ -1,7 +1,8 @@
 /*
- * Globaliti design system — Framed sheet
- * One tinted L-frame holds the sidebar and top bar; the work sits on a white
- * sheet. Depth comes from a single tone step, never a shadow.
+ * Globaliti design system — Unified white workspace
+ * Hairline T-junction dividers separate the sidebar, compact top bar, and
+ * full-bleed workspace canvas. Depth comes from crisp 1px borders and calm
+ * neutral active fills, never floating frames or nested chrome.
  */
 :root {
   color-scheme: light;
@@ -10,12 +11,14 @@
   --gc-zoom: 1;
   --gc-vh: calc(100dvh / var(--gc-zoom, 1));
   --gc-vw: calc(100dvw / var(--gc-zoom, 1));
-  --gc-bg: #eef1f4;
+  --gc-bg: #f6f8fa;
   --gc-surface: #ffffff;
-  --gc-surface-strong: #f7f9fa;
-  --gc-border: #e3e8ec;
-  --gc-border-strong: #cdd3d9;
-  --gc-rule: #eef1f4;
+  --gc-surface-strong: #f6f8fa;
+  --gc-nav-hover: #f5f7f9;
+  --gc-nav-active: #eef1f4;
+  --gc-border: #e5e8ec;
+  --gc-border-strong: #cfd5dc;
+  --gc-rule: #edf0f3;
 
   /* Ink, three tiers */
   --gc-text: #12171c;
@@ -47,8 +50,9 @@
   --gc-gap: 16px;
   --gc-pad: 24px;
   --gc-row-height: 48px;
+  --gc-topbar-height: 48px;
   --gc-control-height: 32px;
-  --gc-sidebar-width: 228px;
+  --gc-sidebar-width: 224px;
 
   /* Type scale: five sizes, no more */
   --gc-fs-title: 22px;
@@ -71,14 +75,14 @@
 
 html {
   min-width: 320px;
-  background: var(--gc-bg);
+  background: var(--gc-surface);
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: var(--gc-vh);
-  background: var(--gc-bg);
+  background: var(--gc-surface);
   color: var(--gc-text);
   font-size: var(--gc-fs-body);
   line-height: 1.5;
@@ -128,16 +132,18 @@ input {
 
 .globaliti-shell {
   min-height: var(--gc-vh);
-  background: var(--gc-bg);
+  background: var(--gc-surface);
 }
 
-/* Section labels read as small grey captions, never tracked capitals */
+/* Compact uppercase section labels inside the sidebar rail */
 .sidebar-label {
   display: block;
-  color: var(--gc-faint);
-  font-size: var(--gc-fs-small);
-  font-weight: 500;
-  line-height: 1.3;
+  color: #7c8590;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.2;
+  text-transform: uppercase;
 }
 
 h1,

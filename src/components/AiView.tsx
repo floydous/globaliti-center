@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Broom,
   Check,
   Copy,
-  GearSix,
   Keyboard,
   Lightning,
   Package,
@@ -55,8 +53,6 @@ type AiViewProps = {
   onRecordExpense?: (description: string, amount: number) => boolean | void
   onUpdatePrice?: (productId: string, newPrice: number) => boolean | void
   onAddProduct?: (product: Omit<Product, 'id' | 'active'>) => boolean | void
-  onClearChat?: () => void
-  onOpenSettings?: () => void
   variant?: 'page' | 'floating'
   paymentHotkeys?: PaymentHotkeys
   onUpdatePaymentHotkeys?: (hotkeys: PaymentHotkeys) => boolean | void
@@ -84,8 +80,6 @@ export default function AiView({
   onRecordExpense,
   onUpdatePrice,
   onAddProduct,
-  onClearChat,
-  onOpenSettings,
   variant = 'page',
   paymentHotkeys,
   onUpdatePaymentHotkeys,
@@ -1802,44 +1796,11 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
 
   return (
     <section className={`ai-page ${variant === 'floating' ? 'ai-floating' : 'ai-page-full'}`}>
-      {variant === 'page' && (
-        <header className="ai-header">
-          <div className="ai-header-meta">
-            {engineError ? (
-              <span className="ai-status-inline is-warning" title={engineError}>
-                <Warning size={14} weight="bold" aria-hidden="true" />
-                <span>Mode lokal sementara (layanan AI tidak merespons)</span>
-              </span>
-            ) : (
-              <p className="ai-sub">
-                Cek stok, keuangan harian, dan usulan perubahan terkontrol.
-              </p>
-            )}
-          </div>
-          <div className="ai-header-controls">
-            {!groqEnabled && onOpenSettings && (
-              <button
-                type="button"
-                className="secondary-button ai-settings-link"
-                onClick={onOpenSettings}
-              >
-                <GearSix size={15} aria-hidden="true" />
-                <span>Atur API Groq</span>
-              </button>
-            )}
-            {onClearChat && (
-              <button
-                type="button"
-                className="secondary-button ai-clear-button"
-                onClick={onClearChat}
-                title="Bersihkan riwayat percakapan"
-              >
-                <Broom size={15} aria-hidden="true" />
-                <span>Bersihkan Chat</span>
-              </button>
-            )}
-          </div>
-        </header>
+      {variant === 'page' && engineError && (
+        <div className="ai-engine-banner" role="status" title={engineError}>
+          <Warning size={14} weight="bold" aria-hidden="true" />
+          <span>Mode lokal sementara (layanan AI tidak merespons)</span>
+        </div>
       )}
 
       <div className="ai-chat-card">
@@ -2083,15 +2044,19 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
 
         <div className="ai-composer-wrap">
           <div className="ai-input-bar">
-            <input
-              type="text"
+            <textarea
+              rows={1}
               aria-label="Pesan untuk asisten"
               placeholder="Tanya tentang toko..."
               maxLength={MAX_USER_INPUT_CHARS}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleSend()
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                  void handleSend()
+                }
               }}
             />
             <button
@@ -2106,7 +2071,7 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
           </div>
           {variant === 'page' && (
             <p className="ai-composer-hint">
-              Tekan <kbd>Enter</kbd> untuk mengirim · Periksa setiap kartu konfirmasi sebelum menerapkan.
+              Tekan <kbd>Enter</kbd> untuk mengirim · <kbd>Shift</kbd> + <kbd>Enter</kbd> untuk baris baru · Periksa setiap kartu konfirmasi sebelum menerapkan.
             </p>
           )}
         </div>

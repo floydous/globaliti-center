@@ -47,41 +47,37 @@
     height: auto;
     flex-direction: column;
     gap: 6px;
-    padding: 10px 16px 8px;
+    padding: 8px 16px;
+    border-right: 0;
     border-bottom: 1px solid var(--gc-border);
-    background: var(--gc-bg);
+    background: var(--gc-surface);
   }
 
   .brand-lockup,
   .brand-card {
     width: 100%;
+    height: auto;
     align-items: center;
     justify-content: flex-start;
-    padding: 0 0 6px;
+    padding: 2px 0 4px;
     margin-bottom: 0;
     border-bottom: 0;
   }
 
-  .brand-eyebrow,
-  .brand-sub,
-  .brand-badge,
   .sidebar-label {
-    display: none !important;
-  }
-
-  .nav-indicator {
     display: none !important;
   }
 
   .sidebar-nav-container {
     display: flex !important;
     width: 100%;
+    flex: none;
     flex-direction: row !important;
     align-items: center;
     gap: 6px;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 4px 18px 4px 2px;
+    padding: 4px 18px 2px 2px;
     scroll-padding-inline: 18px;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
@@ -92,8 +88,15 @@
     display: none;
   }
 
-  .sidebar-section {
+  .sidebar-section,
+  .sidebar-footer {
     display: contents;
+  }
+
+  .sidebar-footer {
+    margin-top: 0;
+    padding: 0;
+    border-top: 0;
   }
 
   .nav-item {
@@ -183,14 +186,14 @@
     /* Nav dan topbar sama-sama sticky; topbar menempel di bawah nav, bukan di atasnya,
        supaya judul halaman tidak pernah tertutup saat digulir. */
     top: var(--gc-mobile-chrome-h);
-    height: 48px;
+    height: 44px;
     padding: 0 16px;
     border-bottom: 1px solid var(--gc-border);
-    background: var(--gc-bg);
+    background: var(--gc-surface);
   }
 
   .topbar-globaliti h1 {
-    font-size: 18px;
+    font-size: 16px;
   }
 
   .pos-layout,
@@ -198,7 +201,7 @@
   .finance-page,
   .settings-page {
     min-height: auto;
-    margin: 0 8px 8px;
+    margin: 0;
     padding: 16px 18px 20px;
   }
 
@@ -384,6 +387,16 @@
 }
 
 @media (max-width: 430px) {
+  .topbar-action-btn {
+    width: 28px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .topbar-action-btn span {
+    display: none;
+  }
+
   .catalog-stats {
     grid-template-columns: 1fr;
   }
