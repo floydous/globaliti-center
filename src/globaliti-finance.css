@@ -1219,12 +1219,12 @@
   .finance-grid-neraca,
   .daily-sales,
   .expenses-layout {
-    animation: gc-view-in 240ms var(--gc-ease-spring) both;
+    animation: gc-view-in 240ms var(--gc-ease-spring) backwards;
   }
 
   .daily-sale-items-dropdown,
   .sample-banner {
-    animation: gc-alert-in 180ms var(--gc-ease-spring) both;
+    animation: gc-alert-in 180ms var(--gc-ease-spring) backwards;
   }
 }
 

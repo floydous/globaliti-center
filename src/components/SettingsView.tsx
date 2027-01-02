@@ -10,7 +10,15 @@ import {
 import { deleteGroqKey, fetchGroqKeyStatus, saveGroqKey, testGroqKey } from '../lib/groqKey'
 import { apiHeaders, getApiToken, setApiToken } from '../lib/apiAuth'
 import { normalizeProfile, type BusinessProfile } from '../lib/business'
-import { fetchBackupList, fetchNetworkStatus, runDailyBackup, type BackupListResult } from '../lib/store'
+import {
+  clearReturnOrigin,
+  fetchBackupList,
+  fetchNetworkStatus,
+  getReturnOrigin,
+  probeRemoteServer,
+  runDailyBackup,
+  type BackupListResult,
+} from '../lib/store'
 import type { NetworkConfig, ServerNetworkStatus } from '../types'
 
 type SettingsViewProps = {
@@ -26,6 +34,7 @@ type SettingsViewProps = {
   zoomFactor?: number
   onSetZoom?: (zoom: number) => void
   openAdvancedSignal?: number
+  onConsumeOpenAdvanced?: () => void
 }
 
 type ProfileDraft = Record<keyof BusinessProfile, string>
@@ -61,6 +70,7 @@ export default function SettingsView({
   zoomFactor,
   onSetZoom,
   openAdvancedSignal = 0,
+  onConsumeOpenAdvanced,
 }: SettingsViewProps) {
   const [apiKey, setApiKey] = useState('')
   const [maskedKey, setMaskedKey] = useState('')
@@ -81,6 +91,7 @@ export default function SettingsView({
   const [networkBusy, setNetworkBusy] = useState(false)
   const [networkFeedback, setNetworkFeedback] = useState<{ ok: boolean; message: string } | null>(null)
   const [copiedUrl, setCopiedUrl] = useState('')
+  const [returnOrigin, setReturnOrigin] = useState(getReturnOrigin)
   const hasElectronNetwork = Boolean(window.electronAPI?.network)
 
   useEffect(() => {
@@ -88,8 +99,11 @@ export default function SettingsView({
   }, [profile])
 
   useEffect(() => {
-    if (openAdvancedSignal > 0) setAdvancedOpen(true)
-  }, [openAdvancedSignal])
+    if (openAdvancedSignal > 0) {
+      setAdvancedOpen(true)
+      onConsumeOpenAdvanced?.()
+    }
+  }, [openAdvancedSignal, onConsumeOpenAdvanced])
 
   useEffect(() => {
     fetchGroqKeyStatus().then((status) => {
@@ -128,7 +142,7 @@ export default function SettingsView({
     setNetworkFeedback({
       ok: true,
       message: nextEnabled
-        ? 'Akses Tailscale aktif. Komputer lain dapat terhubung menggunakan alamat di bawah.'
+        ? 'Akses Tailscale aktif. Komputer lain dapat terhubung menggunakan alamat di atas.'
         : 'Akses Tailscale dimatikan. Aplikasi kembali berjalan lokal saja.',
     })
   }
@@ -150,10 +164,9 @@ export default function SettingsView({
 
   const handleTestRemote = async () => {
     const netApi = window.electronAPI?.network
-    if (!netApi) return
     setNetworkBusy(true)
     setNetworkFeedback(null)
-    const res = await netApi.testRemote(remoteInput)
+    const res = netApi ? await netApi.testRemote(remoteInput) : await probeRemoteServer(remoteInput)
     setNetworkBusy(false)
     if (res.ok) {
       setNetworkFeedback({ ok: true, message: `Terhubung ke ${res.url}. Siap digunakan.` })
@@ -164,22 +177,40 @@ export default function SettingsView({
 
   const handleConnectRemote = async () => {
     const netApi = window.electronAPI?.network
-    if (!netApi) return
     setNetworkBusy(true)
     setNetworkFeedback(null)
-    const res = await netApi.connectRemote(remoteInput)
-    setNetworkBusy(false)
-    if (!res.ok) {
-      setNetworkFeedback({ ok: false, message: res.error || 'Gagal terhubung ke Komputer Utama.' })
+    if (netApi) {
+      const res = await netApi.connectRemote(remoteInput)
+      setNetworkBusy(false)
+      if (!res.ok) {
+        setNetworkFeedback({ ok: false, message: res.error || 'Gagal terhubung ke Komputer Utama.' })
+      }
+      return
     }
+    const res = await probeRemoteServer(remoteInput)
+    setNetworkBusy(false)
+    if (!res.ok || !res.url) {
+      setNetworkFeedback({ ok: false, message: res.error || 'Gagal terhubung ke Komputer Utama.' })
+      return
+    }
+    const target = new URL(`${res.url}/`)
+    target.searchParams.set('returnTo', window.location.origin)
+    window.location.assign(target.toString())
   }
 
   const handleSwitchToLocal = async () => {
     const netApi = window.electronAPI?.network
-    if (!netApi) return
-    setNetworkBusy(true)
-    await netApi.switchToLocal()
-    setNetworkBusy(false)
+    if (netApi) {
+      setNetworkBusy(true)
+      await netApi.switchToLocal()
+      setNetworkBusy(false)
+      return
+    }
+    if (returnOrigin) {
+      clearReturnOrigin()
+      setReturnOrigin('')
+      window.location.assign(`${returnOrigin}/`)
+    }
   }
 
   const handleManualBackup = async () => {
@@ -433,9 +464,9 @@ export default function SettingsView({
                       Kembali ke Lokal
                     </button>
                   </div>
-                ) : hasElectronNetwork ? (
+                ) : networkStatus?.isLocalClient !== false ? (
                   <div className="network-controls-stack">
-                    {networkStatus?.isLocalClient !== false && (
+                    {hasElectronNetwork && (
                       <div className="network-host-compact">
                         <div className="network-toggle-row">
                           <span className="settings-field-label">Mode Host (100.x.y.z)</span>
@@ -531,6 +562,20 @@ export default function SettingsView({
                         </button>
                       </div>
                     </div>
+                  </div>
+                ) : networkStatus?.isLocalClient === false ? (
+                  <div className="network-url-row">
+                    <code className="network-url-code">{window.location.origin}</code>
+                    {returnOrigin && (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={handleSwitchToLocal}
+                        disabled={networkBusy}
+                      >
+                        Kembali ke Lokal
+                      </button>
+                    )}
                   </div>
                 ) : null}
 

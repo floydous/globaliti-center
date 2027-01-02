@@ -366,7 +366,14 @@ export function getStoreData() {
     image: p.image || undefined,
   }))
 
+  const numericSaleId = (id) => Number(String(id || '').replace(/\D/g, '')) || 0
   const rawSales = db.prepare('SELECT * FROM sales ORDER BY date DESC, time DESC').all()
+    .sort((a, b) =>
+      String(b.date || '').localeCompare(String(a.date || '')) ||
+      numericSaleId(b.id) - numericSaleId(a.id) ||
+      String(b.time || '').localeCompare(String(a.time || '')) ||
+      String(b.id || '').localeCompare(String(a.id || ''))
+    )
   const itemsStmt = db.prepare('SELECT product_id, quantity, price, stock_after FROM sale_items WHERE sale_id = ?')
 
   const sales = rawSales.map(s => {
@@ -700,6 +707,142 @@ export function createSaleAtomic(payload, clientId = '') {
   }
 }
 
+export function updateSaleAtomic(saleId, payload, clientId = '') {
+  const db = getDb()
+  const cleanSaleId = parseRequiredString(saleId, 'ID nota', 64)
+  const hasPayment = payload?.payment !== undefined
+  const hasDate = payload?.date !== undefined
+  const rawUpdates = payload?.itemUpdates !== undefined ? payload.itemUpdates : undefined
+  if (!hasPayment && !hasDate && rawUpdates === undefined) {
+    throw makeBadRequestError('Tidak ada perubahan nota yang dikirim')
+  }
+  if (hasPayment && payload.payment !== 'Tunai' && payload.payment !== 'QRIS') {
+    throw makeBadRequestError('Metode pembayaran harus Tunai atau QRIS')
+  }
+  const nextDate = hasDate ? parseIsoDate(payload.date, 'Tanggal transaksi') : null
+
+  const updateMap = new Map()
+  if (rawUpdates !== undefined) {
+    if (!Array.isArray(rawUpdates) || rawUpdates.length === 0) {
+      throw makeBadRequestError('Daftar perubahan item nota tidak valid')
+    }
+    for (const entry of rawUpdates) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw makeBadRequestError('Item perubahan nota tidak valid')
+      }
+      const productId = parseRequiredString(entry.productId, 'ID produk', 64)
+      const quantity = parseIntInRange(entry.quantity, 'Jumlah item', 0, 10000)
+      updateMap.set(productId, quantity)
+    }
+  }
+
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(cleanSaleId)
+    if (!sale) throw makeNotFoundError('Nota tidak ditemukan')
+
+    const existingItems = db.prepare('SELECT id, product_id, quantity, price, stock_after FROM sale_items WHERE sale_id = ?').all(cleanSaleId)
+    const existingByProduct = new Map(existingItems.map((i) => [i.product_id, i]))
+    const getProd = db.prepare('SELECT * FROM products WHERE id = ?')
+    const updateStock = db.prepare('UPDATE products SET stock = ? WHERE id = ?')
+    const updatedProductsMap = new Map()
+
+    for (const [productId, newQty] of updateMap.entries()) {
+      const existing = existingByProduct.get(productId)
+      const oldQty = existing ? Number(existing.quantity) : 0
+      const qtyDiff = newQty - oldQty
+
+      if (qtyDiff === 0 && existing) continue
+
+      const prod = getProd.get(productId)
+      if (!prod && !existing) {
+        throw makeConflictError('Produk tidak ditemukan di katalog server', {
+          code: 'PRODUCT_MISSING',
+          productId,
+        })
+      }
+
+      let nextProdStock = null
+      if (prod && qtyDiff !== 0) {
+        const currentStock = Number(prod.stock)
+        nextProdStock = currentStock - qtyDiff
+        if (nextProdStock < 0) {
+          throw makeConflictError(`Stok ${prod.name} tidak mencukupi (tersisa ${currentStock})`, {
+            code: 'INSUFFICIENT_STOCK',
+            productId,
+            available: currentStock,
+          })
+        }
+        updateStock.run(nextProdStock, productId)
+        updatedProductsMap.set(productId, formatProductRow({ ...prod, stock: nextProdStock }))
+      }
+
+      if (existing) {
+        if (newQty <= 0) {
+          db.prepare('DELETE FROM sale_items WHERE id = ?').run(existing.id)
+        } else {
+          const nextStockAfter = existing.stock_after != null
+            ? Math.max(0, Number(existing.stock_after) - qtyDiff)
+            : nextProdStock
+          db.prepare('UPDATE sale_items SET quantity = ?, stock_after = ? WHERE id = ?').run(newQty, nextStockAfter, existing.id)
+        }
+      } else if (newQty > 0) {
+        const catalogPrice = Math.max(0, Math.round(Number(prod.price) || 0))
+        db.prepare(`
+          INSERT INTO sale_items (sale_id, product_id, quantity, price, stock_after)
+          VALUES (?, ?, ?, ?, ?)
+        `).run(cleanSaleId, productId, newQty, catalogPrice, nextProdStock)
+      }
+    }
+
+    const nextItems = db.prepare('SELECT product_id, quantity, price, stock_after FROM sale_items WHERE sale_id = ?').all(cleanSaleId)
+    let deletedSale = false
+    let updatedSale = null
+
+    if (nextItems.length === 0) {
+      db.prepare('DELETE FROM sales WHERE id = ?').run(cleanSaleId)
+      deletedSale = true
+    } else {
+      const nextPayment = hasPayment ? payload.payment : sale.payment
+      const finalDate = nextDate ?? sale.date
+      const newTotal = nextItems.reduce((sum, it) => sum + Number(it.price) * Number(it.quantity), 0)
+      db.prepare('UPDATE sales SET total = ?, payment = ?, date = ? WHERE id = ?').run(newTotal, nextPayment, finalDate, cleanSaleId)
+      updatedSale = {
+        id: sale.id,
+        date: finalDate,
+        time: sale.time,
+        total: newTotal,
+        payment: nextPayment,
+        sample: Boolean(sale.sample),
+        items: nextItems.map((it) => ({
+          productId: it.product_id,
+          quantity: Number(it.quantity),
+          price: Number(it.price),
+          ...(it.stock_after != null ? { stockAfter: Number(it.stock_after) } : {}),
+        })),
+      }
+    }
+
+    const rev = bumpStoreRev(db)
+    db.exec('COMMIT')
+    try {
+      performDailyBackup()
+    } catch {}
+    emitStoreChange({ rev, scope: 'sales', clientId })
+    return {
+      ok: true,
+      rev,
+      saleId: cleanSaleId,
+      deletedSale,
+      sale: updatedSale,
+      products: [...updatedProductsMap.values()],
+    }
+  } catch (err) {
+    safeRollback(db)
+    throw err
+  }
+}
+
 export function cancelSaleItemAtomic(saleId, productId, cancelQty, clientId = '') {
   const db = getDb()
   const cleanSaleId = parseRequiredString(saleId, 'ID nota', 64)
@@ -1020,6 +1163,39 @@ export function createExpenseAtomic(payload, clientId = '') {
       performDailyBackup()
     } catch {}
     const expense = { id, label, amount, date, sample: false }
+    emitStoreChange({ rev, scope: 'expenses', clientId })
+    return { ok: true, rev, expense }
+  } catch (err) {
+    safeRollback(db)
+    throw err
+  }
+}
+
+export function updateExpenseAtomic(expenseId, payload, clientId = '') {
+  const db = getDb()
+  const cleanId = parseRequiredString(expenseId, 'ID beban', 64)
+  const hasLabel = payload?.label !== undefined
+  const hasAmount = payload?.amount !== undefined
+  const hasDate = payload?.date !== undefined
+  if (!hasLabel && !hasAmount && !hasDate) {
+    throw makeBadRequestError('Tidak ada perubahan beban yang dikirim')
+  }
+
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const existing = db.prepare('SELECT * FROM expenses WHERE id = ?').get(cleanId)
+    if (!existing) throw makeNotFoundError('Catatan beban tidak ditemukan')
+    const label = hasLabel ? parseRequiredString(payload.label, 'Keterangan beban', MAX_EXPENSE_LABEL_LENGTH) : existing.label
+    const amount = hasAmount ? parseIntInRange(payload.amount, 'Nominal beban', 1, 1_000_000_000) : Number(existing.amount)
+    const date = hasDate ? parseIsoDate(payload.date, 'Tanggal beban') : existing.date
+    db.prepare('UPDATE expenses SET label = ?, amount = ?, date = ? WHERE id = ?').run(label, amount, date, cleanId)
+    db.prepare('INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)').run('is_default_seed', '0')
+    const rev = bumpStoreRev(db)
+    db.exec('COMMIT')
+    try {
+      performDailyBackup()
+    } catch {}
+    const expense = { id: cleanId, label, amount, date, sample: Boolean(existing.sample) }
     emitStoreChange({ rev, scope: 'expenses', clientId })
     return { ok: true, rev, expense }
   } catch (err) {
@@ -1587,6 +1763,16 @@ export async function handleSqliteApi(req, res, pathname) {
       return true
     }
 
+    const saleItemMatch = pathname.match(/^\/api\/db\/sales\/([^/]+)$/)
+    if (saleItemMatch && (req.method === 'PUT' || req.method === 'PATCH')) {
+      const body = requirePlainObject(await readJsonBody(req, { maxBytes: MAX_SMALL_PAYLOAD_BYTES, requireJson: true }))
+      const saleId = decodeURIComponent(saleItemMatch[1])
+      const result = updateSaleAtomic(saleId, body, clientId)
+      res.writeHead(200)
+      res.end(JSON.stringify(result))
+      return true
+    }
+
     if (pathname === '/api/db/products/reorder' && (req.method === 'PUT' || req.method === 'POST')) {
       const body = requirePlainObject(await readJsonBody(req, { maxBytes: MAX_SMALL_PAYLOAD_BYTES, requireJson: true }))
       const result = reorderProductsAtomic(body.ids, clientId)
@@ -1650,12 +1836,21 @@ export async function handleSqliteApi(req, res, pathname) {
     }
 
     const expenseItemMatch = pathname.match(/^\/api\/db\/expenses\/([^/]+)$/)
-    if (expenseItemMatch && req.method === 'DELETE') {
+    if (expenseItemMatch) {
       const expenseId = decodeURIComponent(expenseItemMatch[1])
-      const result = deleteExpenseAtomic(expenseId, clientId)
-      res.writeHead(200)
-      res.end(JSON.stringify(result))
-      return true
+      if (req.method === 'PUT' || req.method === 'PATCH') {
+        const body = requirePlainObject(await readJsonBody(req, { maxBytes: MAX_SMALL_PAYLOAD_BYTES, requireJson: true }))
+        const result = updateExpenseAtomic(expenseId, body, clientId)
+        res.writeHead(200)
+        res.end(JSON.stringify(result))
+        return true
+      }
+      if (req.method === 'DELETE') {
+        const result = deleteExpenseAtomic(expenseId, clientId)
+        res.writeHead(200)
+        res.end(JSON.stringify(result))
+        return true
+      }
     }
 
     if (pathname === '/api/db/clear-sample' && req.method === 'POST') {

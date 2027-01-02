@@ -24,8 +24,7 @@ Unit Usaha SMKS TI Bali Global Denpasar
 ## 4. Asisten AI Toko & Kendali Groq
 - Diaktifkan lewat tombol "Asisten AI" di bilah atas. Tombol mati bila kunci API Groq belum diatur.
 - Kunci API Groq diatur di Pengaturan dan disimpan sebagai file lokal di perangkat ini, bukan di browser. Gunakan "Uji Koneksi Groq API" sebelum menyimpan.
-- Cek data stok inventori produk secara langsung.
-- Memberikan ringkasan keuangan harian dan laba rugi.
+- Dapat membaca seluruh data toko secara langsung (riwayat semua nota, penjualan harian beserta stok awal → akhir hari, beban, katalog & barcode, Laba Rugi, Neraca, pengaturan, cadangan SQLite, dan status Tailscale).
 - Memandu pengelola langkah demi langkah cara mengoperasikan setiap fitur web.
-- Usulan modifikasi data aman (Human-in-the-Loop): Perintah penambahan stok akan memunculkan Kartu Konfirmasi dan tidak diterapkan sebelum disetujui pengelola.
+- Seluruh tindakan penulisan atau perubahan data (catat/koreksi/batalkan nota, penyesuaian stok, tambah/edit/nonaktifkan/hapus produk, catat/edit/hapus beban, ubah profil/hotkey, cadangan manual, atau reset data) selalu memunculkan Kartu Konfirmasi dan tidak diterapkan sebelum disetujui pengelola.
 `

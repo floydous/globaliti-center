@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Check,
   DownloadSimple,
@@ -548,7 +549,7 @@ export default function FinanceView({
         </div>
       )}
 
-      {expenseToDelete && onDeleteExpense && (
+      {expenseToDelete && onDeleteExpense && createPortal(
         <div className="modal-backdrop-globaliti" role="presentation" onClick={() => setExpenseToDeleteId(null)}>
           <div className="form-modal" role="dialog" aria-modal="true" aria-label="Hapus catatan beban" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
@@ -576,10 +577,11 @@ export default function FinanceView({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {confirmClearSample && (
+      {confirmClearSample && createPortal(
         <div className="modal-backdrop-globaliti" role="presentation" onClick={() => setConfirmClearSample(false)}>
           <div className="form-modal" role="dialog" aria-modal="true" aria-label="Hapus data contoh" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
@@ -605,11 +607,12 @@ export default function FinanceView({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Modal Catat Beban */}
-      {showExpenseModal && (
+      {showExpenseModal && createPortal(
         <div
           className="modal-backdrop-globaliti"
           role="presentation"
@@ -671,7 +674,8 @@ export default function FinanceView({
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
       {/* Target Cetak Dokumen Formal (Aktif saat window.print() / @media print) */}
       <div className="formal-report-print-target">
@@ -698,7 +702,7 @@ export default function FinanceView({
       </div>
 
       {/* Modal Pratinjau Dokumen Formal */}
-      {showPreviewModal && (
+      {showPreviewModal && createPortal(
         <div
           className="preview-modal-overlay"
           role="dialog"
@@ -766,7 +770,8 @@ export default function FinanceView({
               />
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </section>
   )

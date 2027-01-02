@@ -136,8 +136,9 @@ export default function BarcodePrintDialog({ products, onClose }: { products: Pr
 
   return (
     <>
-      <div className="modal-backdrop-globaliti" role="presentation" onClick={onClose}>
-        <div className="form-modal wide-modal barcode-dialog" role="dialog" aria-modal="true" aria-label="Cetak barcode kasir" onClick={(event) => event.stopPropagation()}>
+      {createPortal(
+        <div className="modal-backdrop-globaliti" role="presentation" onClick={onClose}>
+          <div className="form-modal wide-modal barcode-dialog" role="dialog" aria-modal="true" aria-label="Cetak barcode kasir" onClick={(event) => event.stopPropagation()}>
           <div className="modal-header">
             <div>
               <h2>Cetak barcode kasir</h2>
@@ -235,7 +236,9 @@ export default function BarcodePrintDialog({ products, onClose }: { products: Pr
             </button>
           </div>
         </div>
-      </div>
+      </div>,
+      document.body,
+      )}
 
       {createPortal(
         <div id="barcode-print-root" aria-hidden="true">

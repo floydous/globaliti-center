@@ -520,4 +520,100 @@ test.describe('Tailscale Network & Concurrent Multi-Client Sync', () => {
       await ctx.close()
     }
   })
+
+  test('web mode exposes remote host probe and client connect UI', async ({ browser }) => {
+    const badCt = await fetch(`${baseUrl}/api/network/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ url: baseUrl }),
+    })
+    expect(badCt.status).toBe(415)
+
+    const badJson = await fetch(`${baseUrl}/api/network/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'null',
+    })
+    expect(badJson.status).toBe(400)
+
+    const badUrl = await fetch(`${baseUrl}/api/network/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'http://user:pass@100.80.10.20:4173' }),
+    })
+    expect(badUrl.status).toBe(200)
+    expect((await badUrl.json()).ok).toBe(false)
+
+    const okProbe = await fetch(`${baseUrl}/api/network/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: baseUrl }),
+    })
+    expect(okProbe.status).toBe(200)
+    const okJson = await okProbe.json()
+    expect(okJson.ok).toBe(true)
+    expect(okJson.url).toBe(baseUrl)
+    expect(typeof okJson.rev).toBe('number')
+
+    const crossSite = await fetch(`${baseUrl}/api/network/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'sec-fetch-site': 'cross-site' },
+      body: JSON.stringify({ url: baseUrl }),
+    })
+    expect(crossSite.status).toBe(403)
+
+    // Verify browser UI in web mode (no window.electronAPI)
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } })
+    const page = await ctx.newPage()
+    try {
+      await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
+      await page.getByRole('button', { name: 'Pengaturan' }).click()
+      await page.locator('.settings-advanced > summary').click()
+
+      const input = page.getByLabel('Alamat Tailscale Komputer Utama')
+      await expect(input).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Aktifkan Host' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Hubungkan' })).toBeVisible()
+
+      await input.fill(baseUrl)
+      await page.getByRole('button', { name: 'Uji', exact: true }).click()
+      await expect(page.getByRole('status').filter({ hasText: `Terhubung ke ${baseUrl}` })).toBeVisible()
+
+      // Verify remote web client shows disconnect button for valid loopback returnTo
+      // and ignores non-loopback returnTo (prevents open redirect)
+      await page.route('**/api/network/status', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ok: true,
+            isLocalClient: false,
+            hostEnabled: true,
+            tailscaleInstalled: true,
+            tailscaleRunning: true,
+            tailscaleIp: '100.80.10.20',
+            tailscaleIps: ['100.80.10.20'],
+            magicDns: '',
+            port: 4173,
+            tailscaleUrl: 'http://100.80.10.20:4173',
+            magicDnsUrl: '',
+          }),
+        }),
+      )
+      await page.goto(`${baseUrl}/?returnTo=${encodeURIComponent('https://evil.example')}`, { waitUntil: 'networkidle' })
+      expect(page.url()).toBe(`${baseUrl}/`)
+      await page.getByRole('button', { name: 'Pengaturan' }).click()
+      await page.locator('.settings-advanced > summary').click()
+      await expect(page.getByText('Klien Web')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Kembali ke Lokal' })).toHaveCount(0)
+
+      await page.goto(`${baseUrl}/?returnTo=${encodeURIComponent('http://localhost:5173')}`, { waitUntil: 'networkidle' })
+      expect(page.url()).toBe(`${baseUrl}/`)
+      await page.getByRole('button', { name: 'Pengaturan' }).click()
+      await page.locator('.settings-advanced > summary').click()
+      await expect(page.getByRole('button', { name: 'Kembali ke Lokal' })).toBeVisible()
+    } finally {
+      await ctx.close()
+    }
+  })
 })

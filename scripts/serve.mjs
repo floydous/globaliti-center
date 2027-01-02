@@ -1,4 +1,5 @@
 import http from 'node:http'
+import https from 'node:https'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -109,6 +110,140 @@ let tailscaleServer = null
 let activeTailscaleIp = ''
 let activePort = PORT
 
+function normalizeRemoteUrl(raw) {
+  const input = typeof raw === 'string' ? raw.trim() : ''
+  if (!input) return ''
+  const withScheme = /^https?:\/\//i.test(input) ? input : `http://${input}`
+  let parsed
+  try {
+    parsed = new URL(withScheme)
+  } catch {
+    return ''
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return ''
+  if (parsed.username || parsed.password) return ''
+  if (!parsed.port && parsed.protocol === 'http:') {
+    parsed.port = String(activePort || PORT)
+  }
+  return parsed.origin
+}
+
+function probeRemoteHealth(rawUrl, timeoutMs = 4000) {
+  const origin = normalizeRemoteUrl(rawUrl)
+  if (!origin) {
+    return Promise.resolve({ ok: false, error: 'Alamat server tidak valid. Contoh: 100.x.y.z:4173' })
+  }
+  const healthUrl = `${origin}/api/health`
+  const client = origin.startsWith('https://') ? https : http
+
+  return new Promise((resolve) => {
+    let settled = false
+    const done = (result) => {
+      if (settled) return
+      settled = true
+      resolve(result)
+    }
+
+    const req = client.get(healthUrl, (res) => {
+      const chunks = []
+      let total = 0
+      res.on('data', (chunk) => {
+        total += chunk.length
+        if (total > 16 * 1024) {
+          req.destroy()
+          done({ ok: false, url: origin, error: 'Respons server terlalu besar atau tidak valid.' })
+          return
+        }
+        chunks.push(chunk)
+      })
+      res.on('end', () => {
+        if (res.statusCode !== 200) {
+          done({ ok: false, url: origin, error: `Server merespons HTTP ${res.statusCode}` })
+          return
+        }
+        try {
+          const json = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+          if (json?.ok && json?.app === 'globaliti-center') {
+            done({ ok: true, url: origin, rev: json.rev })
+          } else {
+            done({ ok: false, url: origin, error: 'Alamat tersebut bukan server Globaliti Creative Center.' })
+          }
+        } catch {
+          done({ ok: false, url: origin, error: 'Respons server tidak valid.' })
+        }
+      })
+    })
+
+    req.on('error', (err) => {
+      done({
+        ok: false,
+        url: origin,
+        error: `Tidak dapat menghubungi ${origin} (${err.code || err.message}).`,
+      })
+    })
+
+    req.setTimeout(timeoutMs, () => {
+      req.destroy()
+      done({
+        ok: false,
+        url: origin,
+        error: `Waktu koneksi habis saat menghubungi ${origin}. Pastikan Tailscale aktif di kedua komputer.`,
+      })
+    })
+  })
+}
+
+function readJsonBody(req, maxBytes = 4096) {
+  const contentType = String(req.headers['content-type'] || '').toLowerCase()
+  if (!contentType.startsWith('application/json')) {
+    return Promise.resolve({ ok: false, status: 415, error: 'Content-Type harus application/json' })
+  }
+  return new Promise((resolve) => {
+    const chunks = []
+    let total = 0
+    let done = false
+    req.on('data', (chunk) => {
+      if (done) return
+      total += chunk.length
+      if (total > maxBytes) {
+        done = true
+        req.pause()
+        resolve({ ok: false, status: 413, error: 'Ukuran permintaan terlalu besar' })
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      if (done) return
+      done = true
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          resolve({ ok: false, status: 400, error: 'Payload JSON harus berupa objek' })
+          return
+        }
+        resolve({ ok: true, body: parsed })
+      } catch {
+        resolve({ ok: false, status: 400, error: 'JSON tidak valid' })
+      }
+    })
+    req.on('error', () => {
+      if (done) return
+      done = true
+      resolve({ ok: false, status: 400, error: 'Gagal membaca permintaan' })
+    })
+  })
+}
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, {
+    ...SECURITY_HEADERS,
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  })
+  res.end(JSON.stringify(payload))
+}
+
 export function getNetworkStatus(req) {
   const ts = detectTailscaleInfo()
   const hostEnabled = Boolean(tailscaleServer && activeTailscaleIp)
@@ -128,6 +263,55 @@ export function getNetworkStatus(req) {
   }
 }
 
+export async function handleNetworkApi(req, res, urlPath) {
+  if (urlPath === '/api/health' && req.method === 'GET') {
+    sendJson(res, 200, {
+      ok: true,
+      app: 'globaliti-center',
+      rev: getStoreRev(),
+      isLocalClient: isLoopbackRequest(req),
+    })
+    return true
+  }
+
+  if (urlPath === '/api/network/status' && req.method === 'GET') {
+    const denied = authorize(req)
+    if (denied) {
+      sendJson(res, denied.status, { ok: false, error: denied.message })
+      return true
+    }
+    sendJson(res, 200, getNetworkStatus(req))
+    return true
+  }
+
+  if (urlPath === '/api/network/probe' && req.method === 'POST') {
+    if (req.headers['sec-fetch-site'] === 'cross-site') {
+      sendJson(res, 403, { ok: false, error: 'Permintaan lintas situs ditolak' })
+      return true
+    }
+    const denied = authorize(req)
+    if (denied) {
+      sendJson(res, denied.status, { ok: false, error: denied.message })
+      return true
+    }
+    if (!isLoopbackRequest(req)) {
+      sendJson(res, 403, { ok: false, error: 'Pemeriksaan alamat hanya tersedia dari komputer lokal.' })
+      return true
+    }
+    const parsed = await readJsonBody(req)
+    if (!parsed.ok) {
+      sendJson(res, parsed.status, { ok: false, error: parsed.error })
+      return true
+    }
+    const url = typeof parsed.body.url === 'string' ? parsed.body.url : ''
+    const result = await probeRemoteHealth(url)
+    sendJson(res, 200, result)
+    return true
+  }
+
+  return false
+}
+
 async function handle(req, res) {
   const urlPath = req.url?.split('?')[0] || '/'
 
@@ -135,40 +319,7 @@ async function handle(req, res) {
     res.setHeader(key, value)
   }
 
-  if (urlPath === '/api/health' && req.method === 'GET') {
-    res.writeHead(200, {
-      ...SECURITY_HEADERS,
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    })
-    res.end(JSON.stringify({
-      ok: true,
-      app: 'globaliti-center',
-      rev: getStoreRev(),
-      isLocalClient: isLoopbackRequest(req),
-    }))
-    return
-  }
-
-  if (urlPath === '/api/network/status' && req.method === 'GET') {
-    const denied = authorize(req)
-    if (denied) {
-      res.writeHead(denied.status, {
-        ...SECURITY_HEADERS,
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      })
-      res.end(JSON.stringify({ ok: false, error: denied.message }))
-      return
-    }
-    res.writeHead(200, {
-      ...SECURITY_HEADERS,
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    })
-    res.end(JSON.stringify(getNetworkStatus(req)))
-    return
-  }
+  if (await handleNetworkApi(req, res, urlPath)) return
 
   if (await handleSqliteApi(req, res, urlPath)) return
   if (await handleGroqApi(req, res, urlPath)) return

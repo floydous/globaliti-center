@@ -211,7 +211,7 @@ export default function DailySales({
         </div>
       )}
 
-      {showPreviewModal && (
+      {showPreviewModal && createPortal(
         <div
           className="preview-modal-overlay"
           role="dialog"
@@ -262,7 +262,8 @@ export default function DailySales({
               <DailySalesDocument profile={profile} days={days} products={products} from={from} to={to} />
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {(printing || isDownloadingPdf) && createPortal(

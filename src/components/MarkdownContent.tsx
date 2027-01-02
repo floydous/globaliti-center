@@ -4,10 +4,10 @@ type TableAlign = 'left' | 'center' | 'right'
 
 /**
  * Parse inline markdown safely into React nodes:
- * **bold**, __bold__, *italic*, `code`, ~~strikethrough~~
+ * **bold**, __bold__, *italic*, `code`, ~~strikethrough~~, <br>
  */
 function parseInline(text: string): React.ReactNode[] {
-  const regex = /(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|~~[^~]+~~|\*[^*\s][^*]*\*|\*[^*\s]\*)/g
+  const regex = /(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|~~[^~]+~~|\*[^*\s][^*]*\*|\*[^*\s]\*|<br\s*\/?>)/gi
   const parts = text.split(regex)
 
   return parts.map((part, index) => {
@@ -33,6 +33,9 @@ function parseInline(text: string): React.ReactNode[] {
     }
     if (part.startsWith('~~') && part.endsWith('~~') && part.length >= 4) {
       return <del key={index}>{part.slice(2, -2)}</del>
+    }
+    if (/^<br\s*\/?>$/i.test(part)) {
+      return <br key={index} />
     }
     return part
   })

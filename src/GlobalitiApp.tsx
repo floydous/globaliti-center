@@ -65,13 +65,16 @@ import {
   apiResetAllStock,
   apiResetFinance,
   apiToggleProductActive,
+  apiUpdateExpense,
   apiUpdateMeta,
   apiUpdateProduct,
+  apiUpdateSale,
   apiUpsertAiMessages,
   fetchServerStore,
   loadStore,
   migrateLocalStoreToServer,
   normalizeStoreData,
+  runDailyBackup,
   saveStoreLocal,
   STORE_KEY,
   subscribeStoreEvents,
@@ -1235,38 +1238,38 @@ function GlobalitiApp() {
     void completeSale()
   }
 
-  const rejectAiAction = () => {
-    notify('Usulan asisten tidak valid dan tidak diterapkan')
-    return false
-  }
+  const rejectAiAction = (msg = 'Usulan asisten tidak valid dan tidak diterapkan'): string => msg
 
   const nextUniqueId = (prefix: string) => {
     batchIdCounterRef.current += 1
     return `${prefix}${Date.now()}-${batchIdCounterRef.current}`
   }
 
-  const handleAiAdjustStock = (productId: string, delta: number, _reason: string): boolean => {
+  const handleAiAdjustStock = async (productId: string, delta: number, _reason: string): Promise<boolean | string> => {
     const amount = Number(delta)
     const currentProducts = localDataRef.current.products
-    if (!currentProducts.some((p) => p.id === productId) || !Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 100000) return rejectAiAction()
-    const nextProducts = currentProducts.map((p) => (p.id === productId ? { ...p, stock: Math.max(0, p.stock + amount) } : p))
+    const target = currentProducts.find((p) => p.id === productId)
+    if (!target || !Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 100000) return rejectAiAction()
+    if (target.stock + amount < 0) return `Stok ${target.name} tidak mencukupi (tersisa ${target.stock})`
+    if (serverOnlineRef.current) {
+      const res = await apiAdjustProductStock(productId, { delta: amount })
+      if (!res.ok || !res.product) {
+        await refreshFromServer()
+        return res.error || 'Gagal menyinkronkan stok ke server'
+      }
+      noteRev(res.rev)
+      const nextProducts = localDataRef.current.products.map((p) => (p.id === productId ? res.product! : p))
+      localDataRef.current = { ...localDataRef.current, products: nextProducts }
+      setProducts(nextProducts)
+      return true
+    }
+    const nextProducts = currentProducts.map((p) => (p.id === productId ? { ...p, stock: p.stock + amount } : p))
     localDataRef.current = { ...localDataRef.current, products: nextProducts }
     setProducts(nextProducts)
-    if (serverOnlineRef.current) {
-      apiAdjustProductStock(productId, { delta: amount }).then((res) => {
-        if (res.ok && res.product) {
-          noteRev(res.rev)
-          setProducts((prev) => prev.map((p) => (p.id === productId ? res.product! : p)))
-        } else {
-          notify(res.error || 'Gagal menyinkronkan stok ke server')
-          refreshFromServer()
-        }
-      })
-    }
     return true
   }
 
-  const handleAiRecordSale = (items: SaleItem[], payment: 'Tunai' | 'QRIS'): boolean => {
+  const handleAiRecordSale = async (items: SaleItem[], payment: 'Tunai' | 'QRIS'): Promise<boolean | string> => {
     const currentProducts = localDataRef.current.products
     const currentSales = localDataRef.current.sales
     const cleanItems = Array.isArray(items)
@@ -1275,6 +1278,13 @@ function GlobalitiApp() {
     const valid = cleanItems.length > 0 && cleanItems.every((item) =>
       currentProducts.some((p) => p.id === item.productId) && Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 10000 && isAmount(item.price))
     if (!valid) return rejectAiAction()
+    const qtyByProduct = new Map<string, number>()
+    for (const item of cleanItems) {
+      const nextQty = (qtyByProduct.get(item.productId) ?? 0) + item.quantity
+      const prod = currentProducts.find((p) => p.id === item.productId)!
+      if (nextQty > prod.stock) return `Stok ${prod.name} tidak mencukupi (tersisa ${prod.stock})`
+      qtyByProduct.set(item.productId, nextQty)
+    }
     const method = payment === 'QRIS' ? 'QRIS' : 'Tunai'
     const total = cleanItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
     const now = new Date()
@@ -1282,25 +1292,29 @@ function GlobalitiApp() {
     const saleTime = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
 
     if (serverOnlineRef.current) {
-      apiCreateSale({ items: cleanItems, payment: method, date: saleDate, time: saleTime }).then((res) => {
-        if (!res.ok || !res.sale) {
-          notify(res.error || 'Gagal mencatat transaksi dari asisten AI')
-          refreshFromServer()
-          return
-        }
-        noteRev(res.rev)
-        if (res.products) {
-          const updatedMap = new Map(res.products.map((p) => [p.id, p]))
-          setProducts((prev) => prev.map((p) => updatedMap.get(p.id) ?? p))
-        }
-        setSales((prev) => (prev.some((s) => s.id === res.sale!.id) ? prev : [res.sale!, ...prev]))
-      })
+      const res = await apiCreateSale({ items: cleanItems, payment: method, date: saleDate, time: saleTime })
+      if (!res.ok || !res.sale) {
+        await refreshFromServer()
+        return res.error || 'Gagal mencatat transaksi dari asisten AI'
+      }
+      noteRev(res.rev)
+      if (res.products) {
+        const updatedMap = new Map(res.products.map((p) => [p.id, p]))
+        const nextProducts = localDataRef.current.products.map((p) => updatedMap.get(p.id) ?? p)
+        localDataRef.current = { ...localDataRef.current, products: nextProducts }
+        setProducts(nextProducts)
+      }
+      const nextSales = localDataRef.current.sales.some((s) => s.id === res.sale!.id)
+        ? localDataRef.current.sales
+        : [res.sale!, ...localDataRef.current.sales]
+      localDataRef.current = { ...localDataRef.current, sales: nextSales }
+      setSales(nextSales)
       return true
     }
 
     const stockById = new Map(currentProducts.map((p) => [p.id, p.stock]))
     const itemsWithStock = cleanItems.map((item) => {
-      const nextStock = Math.max(0, (stockById.get(item.productId) ?? 0) - item.quantity)
+      const nextStock = (stockById.get(item.productId) ?? 0) - item.quantity
       stockById.set(item.productId, nextStock)
       return { ...item, stockAfter: nextStock }
     })
@@ -1323,93 +1337,511 @@ function GlobalitiApp() {
     return true
   }
 
-  const handleAiRecordExpense = (description: string, amount: number): boolean => {
+  const handleAiRecordExpense = async (description: string, amount: number): Promise<boolean | string> => {
     const label = String(description ?? '').trim().slice(0, 120)
     const value = Number(amount)
-    if (!label || !isAmount(value) || value === 0) return rejectAiAction()
+    if (!label || !isAmount(value) || !Number.isInteger(value) || value === 0) return rejectAiAction()
     const newExp: Expense = {
       id: nextUniqueId('exp-'),
       date: localDateKey(),
       label,
       amount: value,
     }
+    if (serverOnlineRef.current) {
+      const res = await apiCreateExpense(newExp)
+      if (!res.ok || !res.expense) {
+        await refreshFromServer()
+        return res.error || 'Gagal menyinkronkan beban ke server'
+      }
+      noteRev(res.rev)
+      const nextExpenses = [res.expense, ...localDataRef.current.expenses]
+      localDataRef.current = { ...localDataRef.current, expenses: nextExpenses }
+      setExpenses(nextExpenses)
+      return true
+    }
     const nextExpenses = [newExp, ...localDataRef.current.expenses]
     localDataRef.current = { ...localDataRef.current, expenses: nextExpenses }
     setExpenses(nextExpenses)
-    if (serverOnlineRef.current) {
-      apiCreateExpense(newExp).then((res) => {
-        if (res.ok) noteRev(res.rev)
-        else {
-          notify(res.error || 'Gagal menyinkronkan beban ke server')
-          refreshFromServer()
-        }
-      })
-    }
     return true
   }
 
-  const handleAiUpdatePrice = (productId: string, newPrice: number): boolean => {
+  const handleAiUpdatePrice = async (productId: string, newPrice: number): Promise<boolean | string> => {
     const price = Number(newPrice)
     const currentProducts = localDataRef.current.products
-    if (!currentProducts.some((p) => p.id === productId) || !isAmount(price)) return rejectAiAction()
+    if (!currentProducts.some((p) => p.id === productId) || !isAmount(price) || !Number.isInteger(price)) return rejectAiAction()
+    if (serverOnlineRef.current) {
+      const res = await apiUpdateProduct(productId, { price })
+      if (!res.ok || !res.product) {
+        await refreshFromServer()
+        return res.error || 'Gagal memperbarui harga di server'
+      }
+      noteRev(res.rev)
+      const nextProducts = localDataRef.current.products.map((p) => (p.id === productId ? res.product! : p))
+      localDataRef.current = { ...localDataRef.current, products: nextProducts }
+      setProducts(nextProducts)
+      return true
+    }
     const nextProducts = currentProducts.map((product) => (product.id === productId ? { ...product, price } : product))
     localDataRef.current = { ...localDataRef.current, products: nextProducts }
     setProducts(nextProducts)
-    if (serverOnlineRef.current) {
-      apiUpdateProduct(productId, { price }).then((res) => {
-        if (res.ok) noteRev(res.rev)
-        else {
-          notify(res.error || 'Gagal memperbarui harga di server')
-          refreshFromServer()
-        }
-      })
-    }
     return true
   }
 
-  const handleAiAddProduct = (data: Omit<Product, 'id' | 'active'>): boolean => {
-    const name = String(data?.name ?? '').trim().slice(0, 100)
-    const barcode = String(data?.barcode ?? '').trim().slice(0, 40)
+  const handleAiAddProduct = async (data: Omit<Product, 'id' | 'active'>): Promise<boolean | string> => {
+    const name = String(data?.name ?? '').trim()
+    const barcode = String(data?.barcode ?? '').trim()
     const price = Number(data?.price)
     const stock = Number(data?.stock)
-    if (!name || !barcode || !isAmount(price) || !isAmount(stock)) return rejectAiAction()
+    if (!name || name.length > 100 || !barcode || barcode.length > 100 || !isAmount(price) || !Number.isInteger(price) || !isAmount(stock) || !Number.isInteger(stock)) return rejectAiAction()
     const currentProducts = localDataRef.current.products
-    if (currentProducts.some((product) => product.barcode === barcode)) {
-      notify('Barcode sudah digunakan produk lain')
-      return false
-    }
+    if (currentProducts.some((product) => product.barcode === barcode)) return 'Barcode sudah digunakan produk lain'
     // Gambar tidak pernah diterima dari asisten
-    const newProd: Product = { id: nextUniqueId('p'), barcode, name, price, stock: Math.floor(stock), active: true }
+    const newProd: Product = {
+      id: nextUniqueId('p'),
+      barcode,
+      name,
+      price,
+      stock,
+      active: true,
+      ...(data?.barcodeGenerated ? { barcodeGenerated: true } : {}),
+    }
+    if (serverOnlineRef.current) {
+      const res = await apiCreateProduct(newProd)
+      if (!res.ok || !res.product) {
+        await refreshFromServer()
+        return res.error || 'Gagal menambahkan produk ke server'
+      }
+      noteRev(res.rev)
+      const nextProducts = [res.product, ...localDataRef.current.products]
+      localDataRef.current = { ...localDataRef.current, products: nextProducts }
+      setProducts(nextProducts)
+      return true
+    }
     const nextProducts = [newProd, ...currentProducts]
     localDataRef.current = { ...localDataRef.current, products: nextProducts }
     setProducts(nextProducts)
-    if (serverOnlineRef.current) {
-      apiCreateProduct(newProd).then((res) => {
-        if (res.ok) noteRev(res.rev)
-        else {
-          notify(res.error || 'Gagal menambahkan produk ke server')
-          refreshFromServer()
-        }
-      })
-    }
     return true
   }
 
-  const handleAiUpdateHotkeys = (newKeys: PaymentHotkeys): boolean => {
+  const handleAiUpdateSale = async (
+    saleId: string,
+    updates: { itemUpdates?: Array<{ productId: string; quantity: number }>; payment?: 'Tunai' | 'QRIS'; date?: string }
+  ): Promise<boolean | string> => {
+    const currentSales = localDataRef.current.sales
+    const currentProducts = localDataRef.current.products
+    const targetSale = currentSales.find((s) => s.id === saleId)
+    if (!targetSale) return rejectAiAction()
+    const hasPayment = updates?.payment !== undefined
+    const hasDate = updates?.date !== undefined
+    const rawItemUpdates = Array.isArray(updates?.itemUpdates) ? updates.itemUpdates : []
+    if (!hasPayment && !hasDate && rawItemUpdates.length === 0) return rejectAiAction()
+    if (hasPayment && updates.payment !== 'Tunai' && updates.payment !== 'QRIS') return rejectAiAction()
+    if (hasDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(updates.date))) return rejectAiAction()
+
+    const stockById = new Map(currentProducts.map((p) => [p.id, p.stock]))
+    const nextItemsMap = new Map(targetSale.items.map((it) => [it.productId, { ...it }]))
+
+    for (const upd of rawItemUpdates) {
+      const pid = String(upd?.productId ?? '')
+      const nextQty = Number(upd?.quantity)
+      if (!pid || !Number.isInteger(nextQty) || nextQty < 0 || nextQty > 10000) return rejectAiAction()
+      const existing = nextItemsMap.get(pid)
+      const oldQty = existing ? existing.quantity : 0
+      const diff = nextQty - oldQty
+      const prod = currentProducts.find((p) => p.id === pid)
+      if (!prod && !existing) return rejectAiAction()
+      if (prod) {
+        const available = stockById.get(pid) ?? prod.stock
+        if (available - diff < 0) return `Stok ${prod.name} tidak mencukupi (tersisa ${available})`
+        stockById.set(pid, available - diff)
+      }
+      if (existing) {
+        if (nextQty === 0) {
+          nextItemsMap.delete(pid)
+        } else {
+          nextItemsMap.set(pid, {
+            ...existing,
+            quantity: nextQty,
+            ...(existing.stockAfter !== undefined ? { stockAfter: Math.max(0, existing.stockAfter - diff) } : {}),
+          })
+        }
+      } else if (nextQty > 0 && prod) {
+        nextItemsMap.set(pid, {
+          productId: pid,
+          quantity: nextQty,
+          price: prod.price,
+          stockAfter: stockById.get(pid),
+        })
+      }
+    }
+
+    if (serverOnlineRef.current) {
+      const res = await apiUpdateSale(saleId, {
+        ...(rawItemUpdates.length > 0 ? { itemUpdates: rawItemUpdates } : {}),
+        ...(hasPayment ? { payment: updates.payment } : {}),
+        ...(hasDate ? { date: updates.date } : {}),
+      })
+      if (!res.ok) {
+        await refreshFromServer()
+        return res.error || 'Gagal memperbarui nota di server'
+      }
+      noteRev(res.rev)
+      if (res.products && res.products.length > 0) {
+        const updatedMap = new Map(res.products.map((p) => [p.id, p]))
+        const nextProducts = localDataRef.current.products.map((p) => updatedMap.get(p.id) ?? p)
+        localDataRef.current = { ...localDataRef.current, products: nextProducts }
+        setProducts(nextProducts)
+      }
+      const nextSales = res.deletedSale
+        ? localDataRef.current.sales.filter((s) => s.id !== saleId)
+        : res.sale
+          ? localDataRef.current.sales.map((s) => (s.id === saleId ? res.sale! : s))
+          : localDataRef.current.sales
+      localDataRef.current = { ...localDataRef.current, sales: nextSales }
+      setSales(nextSales)
+      return true
+    }
+
+    const nextItems = [...nextItemsMap.values()]
+    const nextProducts = currentProducts.map((p) =>
+      stockById.has(p.id) ? { ...p, stock: stockById.get(p.id)! } : p
+    )
+    const nextSales = nextItems.length === 0
+      ? currentSales.filter((s) => s.id !== saleId)
+      : currentSales.map((s) => {
+          if (s.id !== saleId) return s
+          const total = nextItems.reduce((sum, it) => sum + it.price * it.quantity, 0)
+          return {
+            ...s,
+            items: nextItems,
+            total,
+            payment: hasPayment ? updates.payment! : s.payment,
+            date: hasDate ? updates.date! : s.date,
+          }
+        })
+
+    localDataRef.current = { ...localDataRef.current, products: nextProducts, sales: nextSales }
+    setProducts(nextProducts)
+    setSales(nextSales)
+    return true
+  }
+
+  const handleAiCancelSaleItem = async (saleId: string, productId: string, quantity: number): Promise<boolean | string> => {
+    const currentSales = localDataRef.current.sales
+    const sale = currentSales.find((s) => s.id === saleId)
+    const item = sale?.items.find((it) => it.productId === productId)
+    const qty = Number(quantity)
+    if (!sale || !item || !Number.isInteger(qty) || qty < 1 || qty > item.quantity) return rejectAiAction()
+    if (serverOnlineRef.current) {
+      const res = await apiCancelSaleItem(saleId, productId, qty)
+      if (!res.ok) {
+        await refreshFromServer()
+        return res.error || 'Gagal membatalkan item'
+      }
+      noteRev(res.rev)
+      if (res.product) {
+        const nextProducts = localDataRef.current.products.map((p) => (p.id === productId ? res.product! : p))
+        localDataRef.current = { ...localDataRef.current, products: nextProducts }
+        setProducts(nextProducts)
+      }
+      const nextSales = res.deletedSale
+        ? localDataRef.current.sales.filter((s) => s.id !== saleId)
+        : res.sale
+          ? localDataRef.current.sales.map((s) => (s.id === saleId ? res.sale! : s))
+          : localDataRef.current.sales
+      localDataRef.current = { ...localDataRef.current, sales: nextSales }
+      setSales(nextSales)
+      return true
+    }
+    const nextProducts = localDataRef.current.products.map((p) =>
+      p.id === productId ? { ...p, stock: p.stock + qty } : p
+    )
+    const nextSales = currentSales
+      .map((s) => {
+        if (s.id !== saleId) return s
+        const nextItems = s.items
+          .map((it) => (it.productId === productId ? { ...it, quantity: it.quantity - qty } : it))
+          .filter((it) => it.quantity > 0)
+        if (nextItems.length === 0) return null
+        return { ...s, items: nextItems, total: nextItems.reduce((acc, it) => acc + it.price * it.quantity, 0) }
+      })
+      .filter((s): s is Sale => s !== null)
+    localDataRef.current = { ...localDataRef.current, products: nextProducts, sales: nextSales }
+    setProducts(nextProducts)
+    setSales(nextSales)
+    return true
+  }
+
+  const handleAiUpdateExpense = async (
+    expenseId: string,
+    updates: { label?: string; amount?: number; date?: string }
+  ): Promise<boolean | string> => {
+    const currentExpenses = localDataRef.current.expenses
+    const existing = currentExpenses.find((e) => e.id === expenseId)
+    if (!existing) return rejectAiAction()
+    const hasLabel = updates?.label !== undefined
+    const hasAmount = updates?.amount !== undefined
+    const hasDate = updates?.date !== undefined
+    if (!hasLabel && !hasAmount && !hasDate) return rejectAiAction()
+    const label = hasLabel ? String(updates.label).trim().slice(0, 120) : existing.label
+    const amount = hasAmount ? Number(updates.amount) : existing.amount
+    const date = hasDate ? String(updates.date) : existing.date
+    if (!label || !isAmount(amount) || !Number.isInteger(amount) || amount === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return rejectAiAction()
+
+    if (serverOnlineRef.current) {
+      const res = await apiUpdateExpense(expenseId, {
+        ...(hasLabel ? { label } : {}),
+        ...(hasAmount ? { amount } : {}),
+        ...(hasDate ? { date } : {}),
+      })
+      if (!res.ok || !res.expense) {
+        await refreshFromServer()
+        return res.error || 'Gagal memperbarui beban di server'
+      }
+      noteRev(res.rev)
+      const nextExpenses = localDataRef.current.expenses.map((e) => (e.id === expenseId ? res.expense! : e))
+      localDataRef.current = { ...localDataRef.current, expenses: nextExpenses }
+      setExpenses(nextExpenses)
+      return true
+    }
+
+    const updated: Expense = { ...existing, label, amount, date }
+    const nextExpenses = currentExpenses.map((e) => (e.id === expenseId ? updated : e))
+    localDataRef.current = { ...localDataRef.current, expenses: nextExpenses }
+    setExpenses(nextExpenses)
+    return true
+  }
+
+  const handleAiDeleteExpense = async (expenseId: string): Promise<boolean | string> => {
+    const currentExpenses = localDataRef.current.expenses
+    if (!currentExpenses.some((e) => e.id === expenseId)) return rejectAiAction()
+    if (serverOnlineRef.current) {
+      const res = await apiDeleteExpense(expenseId)
+      if (!res.ok) {
+        await refreshFromServer()
+        return res.error || 'Gagal menghapus catatan beban'
+      }
+      noteRev(res.rev)
+    }
+    const nextExpenses = localDataRef.current.expenses.filter((e) => e.id !== expenseId)
+    localDataRef.current = { ...localDataRef.current, expenses: nextExpenses }
+    setExpenses(nextExpenses)
+    return true
+  }
+
+  const handleAiUpdateProduct = async (
+    productId: string,
+    updates: Partial<Pick<Product, 'name' | 'barcode' | 'price' | 'stock' | 'barcodeGenerated'>>
+  ): Promise<boolean | string> => {
+    const currentProducts = localDataRef.current.products
+    const existing = currentProducts.find((p) => p.id === productId)
+    if (!existing) return rejectAiAction()
+    const name = updates?.name !== undefined ? String(updates.name).trim() : existing.name
+    const barcode = updates?.barcode !== undefined ? String(updates.barcode).trim() : existing.barcode
+    const price = updates?.price !== undefined ? Number(updates.price) : existing.price
+    const stock = updates?.stock !== undefined ? Number(updates.stock) : existing.stock
+    if (!name || name.length > 200 || !barcode || barcode.length > 100 || !isAmount(price) || !Number.isInteger(price) || !isAmount(stock) || !Number.isInteger(stock)) {
+      return rejectAiAction()
+    }
+    if (barcode !== existing.barcode && currentProducts.some((p) => p.id !== productId && p.barcode === barcode)) {
+      return 'Barcode sudah digunakan produk lain'
+    }
+    const cleanPatch: Partial<Product> = {
+      ...(updates?.name !== undefined ? { name } : {}),
+      ...(updates?.barcode !== undefined ? { barcode, barcodeGenerated: updates.barcodeGenerated ?? false } : {}),
+      ...(updates?.price !== undefined ? { price } : {}),
+      ...(updates?.stock !== undefined ? { stock } : {}),
+    }
+    if (serverOnlineRef.current) {
+      const res = await apiUpdateProduct(productId, cleanPatch)
+      if (!res.ok || !res.product) {
+        await refreshFromServer()
+        return res.error || 'Gagal memperbarui produk di server'
+      }
+      noteRev(res.rev)
+      const nextProducts = localDataRef.current.products.map((p) => (p.id === productId ? res.product! : p))
+      localDataRef.current = { ...localDataRef.current, products: nextProducts }
+      setProducts(nextProducts)
+      return true
+    }
+    const nextProducts = currentProducts.map((p) => (p.id === productId ? { ...p, ...cleanPatch } : p))
+    localDataRef.current = { ...localDataRef.current, products: nextProducts }
+    setProducts(nextProducts)
+    return true
+  }
+
+  const handleAiToggleProductActive = async (productId: string, active: boolean): Promise<boolean | string> => {
+    const existing = localDataRef.current.products.find((p) => p.id === productId)
+    if (!existing || typeof active !== 'boolean') return rejectAiAction()
+    if (existing.active === active) return true
+    if (serverOnlineRef.current) {
+      const res = await apiToggleProductActive(productId, active)
+      if (!res.ok || !res.product) {
+        await refreshFromServer()
+        return res.error || 'Gagal mengubah status produk'
+      }
+      noteRev(res.rev)
+      const nextProducts = localDataRef.current.products.map((p) => (p.id === productId ? res.product! : p))
+      localDataRef.current = { ...localDataRef.current, products: nextProducts }
+      setProducts(nextProducts)
+      return true
+    }
+    const nextProducts = localDataRef.current.products.map((p) => (p.id === productId ? { ...p, active } : p))
+    localDataRef.current = { ...localDataRef.current, products: nextProducts }
+    setProducts(nextProducts)
+    return true
+  }
+
+  const handleAiDeleteProduct = async (productId: string): Promise<boolean | string> => {
+    const existing = localDataRef.current.products.find((p) => p.id === productId)
+    if (!existing) return rejectAiAction()
+    if (serverOnlineRef.current) {
+      const res = await apiDeleteProduct(productId)
+      if (!res.ok) {
+        await refreshFromServer()
+        return res.error || 'Gagal menghapus produk'
+      }
+      noteRev(res.rev)
+      if (res.deletedProductIds) {
+        localDataRef.current = { ...localDataRef.current, deletedProductIds: res.deletedProductIds }
+        setDeletedProductIds(res.deletedProductIds)
+      }
+    } else {
+      const nextDeleted = localDataRef.current.deletedProductIds.includes(productId)
+        ? localDataRef.current.deletedProductIds
+        : [...localDataRef.current.deletedProductIds, productId]
+      localDataRef.current = { ...localDataRef.current, deletedProductIds: nextDeleted }
+      setDeletedProductIds(nextDeleted)
+    }
+    const nextProducts = localDataRef.current.products.filter((p) => p.id !== productId)
+    localDataRef.current = { ...localDataRef.current, products: nextProducts }
+    setProducts(nextProducts)
+    setCart((current) => current.filter((item) => item.productId !== productId))
+    return true
+  }
+
+  const handleAiUpdateProfile = async (updates: Partial<BusinessProfile>): Promise<boolean | string> => {
+    if (!updates || typeof updates !== 'object') return rejectAiAction()
+    const current = localDataRef.current.profile
+    const next: BusinessProfile = { ...current }
+    if (updates.unitName !== undefined) {
+      const val = String(updates.unitName).trim().slice(0, 160)
+      if (!val) return rejectAiAction()
+      next.unitName = val
+    }
+    for (const key of ['schoolName', 'foundationName', 'address', 'phone', 'email', 'website'] as const) {
+      if (updates[key] !== undefined) {
+        next[key] = String(updates[key]).trim().slice(0, 300)
+      }
+    }
+    if (updates.openingCash !== undefined) {
+      const cash = Number(updates.openingCash)
+      if (!Number.isFinite(cash) || !Number.isInteger(cash) || cash < 0 || cash > 1e12) return rejectAiAction()
+      next.openingCash = cash
+    }
+    if (updates.costRatioPercent !== undefined) {
+      const ratio = Number(updates.costRatioPercent)
+      if (!Number.isFinite(ratio) || ratio < 0 || ratio > 100) return rejectAiAction()
+      next.costRatioPercent = ratio
+    }
+    if (serverOnlineRef.current) {
+      const res = await apiUpdateMeta({ profile: next })
+      if (!res.ok) {
+        await refreshFromServer()
+        return res.error || 'Gagal menyimpan profil ke server'
+      }
+      noteRev(res.rev)
+    }
+    localDataRef.current = { ...localDataRef.current, profile: next }
+    setProfile(next)
+    return true
+  }
+
+  const handleAiRunBackup = async (): Promise<boolean | string> => {
+    if (!serverOnlineRef.current) {
+      return 'Cadangan SQLite hanya tersedia saat terhubung ke server lokal.'
+    }
+    const res = await runDailyBackup()
+    if (!res.ok) return 'Gagal membuat cadangan harian.'
+    return true
+  }
+
+  const handleAiClearSampleData = async (): Promise<boolean | string> => {
+    if (serverOnlineRef.current) {
+      const res = await apiClearSampleData()
+      if (!res.ok) {
+        await refreshFromServer()
+        return res.error || 'Gagal menghapus data contoh'
+      }
+      noteRev(res.rev)
+    }
+    const nextSales = localDataRef.current.sales.filter((sale) => !sale.sample)
+    const nextExpenses = localDataRef.current.expenses.filter((expense) => !expense.sample)
+    localDataRef.current = { ...localDataRef.current, sales: nextSales, expenses: nextExpenses }
+    setSales(nextSales)
+    setExpenses(nextExpenses)
+    return true
+  }
+
+  const handleAiResetAllStock = async (): Promise<boolean | string> => {
+    if (serverOnlineRef.current) {
+      const res = await apiResetAllStock()
+      if (!res.ok) {
+        await refreshFromServer()
+        return res.error || 'Gagal menolkan stok produk'
+      }
+      noteRev(res.rev)
+    }
+    const nextProducts = localDataRef.current.products.map((p) => ({ ...p, stock: 0 }))
+    localDataRef.current = { ...localDataRef.current, products: nextProducts }
+    setProducts(nextProducts)
+    return true
+  }
+
+  const handleAiResetFinance = async (restoreStock: boolean): Promise<boolean | string> => {
+    const restore = Boolean(restoreStock)
+    if (serverOnlineRef.current) {
+      const res = await apiResetFinance(restore)
+      if (!res.ok) {
+        await refreshFromServer()
+        return res.error || 'Gagal mereset data keuangan'
+      }
+      noteRev(res.rev)
+      await refreshFromServer()
+      return true
+    }
+    if (restore) {
+      const soldMap: Record<string, number> = {}
+      localDataRef.current.sales.forEach((s) => {
+        s.items.forEach((it) => {
+          soldMap[it.productId] = (soldMap[it.productId] || 0) + it.quantity
+        })
+      })
+      const nextProducts = localDataRef.current.products.map((p) => (soldMap[p.id] ? { ...p, stock: p.stock + soldMap[p.id] } : p))
+      localDataRef.current = { ...localDataRef.current, products: nextProducts }
+      setProducts(nextProducts)
+    }
+    localDataRef.current = { ...localDataRef.current, sales: [], expenses: [] }
+    setSales([])
+    setExpenses([])
+    return true
+  }
+
+  const handleAiUpdateHotkeys = async (newKeys: PaymentHotkeys): Promise<boolean | string> => {
     const tunai = String(newKeys?.tunai ?? '').trim()
     const qris = String(newKeys?.qris ?? '').trim()
     if (!HOTKEY_PATTERN.test(tunai) || !HOTKEY_PATTERN.test(qris) || tunai.toUpperCase() === qris.toUpperCase()) return rejectAiAction()
     const nextKeys = { tunai, qris }
-    setPaymentHotkeys(nextKeys)
     if (serverOnlineRef.current) {
-      apiUpdateMeta({ paymentHotkeys: nextKeys }).then((res) => {
-        if (res.ok) noteRev(res.rev)
-        else {
-          notify(res.error || 'Gagal menyimpan hotkey ke server')
-          void refreshFromServer()
-        }
-      })
+      const res = await apiUpdateMeta({ paymentHotkeys: nextKeys })
+      if (!res.ok) {
+        await refreshFromServer()
+        return res.error || 'Gagal menyimpan hotkey ke server'
+      }
+      noteRev(res.rev)
     }
+    localDataRef.current = { ...localDataRef.current, paymentHotkeys: nextKeys }
+    setPaymentHotkeys(nextKeys)
     return true
   }
 
@@ -1700,7 +2132,10 @@ function GlobalitiApp() {
             <button
               className={view === 'settings' ? 'nav-item active' : 'nav-item'}
               aria-current={view === 'settings' ? 'page' : undefined}
-              onClick={() => setView('settings')}
+              onClick={() => {
+                setOpenAdvancedSeq(0)
+                setView('settings')
+              }}
             >
               <GearSix size={16} />
               <span className="nav-label-text">Pengaturan</span>
@@ -1745,9 +2180,22 @@ function GlobalitiApp() {
                   onReplaceMessages={handleReplaceAiMessages}
                   onAdjustStock={handleAiAdjustStock}
                   onRecordSale={handleAiRecordSale}
+                  onUpdateSale={handleAiUpdateSale}
+                  onCancelSaleItem={handleAiCancelSaleItem}
                   onRecordExpense={handleAiRecordExpense}
+                  onUpdateExpense={handleAiUpdateExpense}
+                  onDeleteExpense={handleAiDeleteExpense}
                   onUpdatePrice={handleAiUpdatePrice}
                   onAddProduct={handleAiAddProduct}
+                  onUpdateProduct={handleAiUpdateProduct}
+                  onToggleProductActive={handleAiToggleProductActive}
+                  onDeleteProduct={handleAiDeleteProduct}
+                  onUpdateProfile={handleAiUpdateProfile}
+                  onRunBackup={handleAiRunBackup}
+                  onClearSampleData={handleAiClearSampleData}
+                  onResetAllStock={handleAiResetAllStock}
+                  onResetFinance={handleAiResetFinance}
+                  deletedProductIds={deletedProductIds}
                 />
               </FloatingAssistant>
             )}
@@ -2095,9 +2543,22 @@ function GlobalitiApp() {
               onReplaceMessages={handleReplaceAiMessages}
               onAdjustStock={handleAiAdjustStock}
               onRecordSale={handleAiRecordSale}
+              onUpdateSale={handleAiUpdateSale}
+              onCancelSaleItem={handleAiCancelSaleItem}
               onRecordExpense={handleAiRecordExpense}
+              onUpdateExpense={handleAiUpdateExpense}
+              onDeleteExpense={handleAiDeleteExpense}
               onUpdatePrice={handleAiUpdatePrice}
               onAddProduct={handleAiAddProduct}
+              onUpdateProduct={handleAiUpdateProduct}
+              onToggleProductActive={handleAiToggleProductActive}
+              onDeleteProduct={handleAiDeleteProduct}
+              onUpdateProfile={handleAiUpdateProfile}
+              onRunBackup={handleAiRunBackup}
+              onClearSampleData={handleAiClearSampleData}
+              onResetAllStock={handleAiResetAllStock}
+              onResetFinance={handleAiResetFinance}
+              deletedProductIds={deletedProductIds}
               onOpenSettings={() => {
                 setView('settings')
                 setOpenAdvancedSeq((n) => n + 1)
@@ -2117,6 +2578,7 @@ function GlobalitiApp() {
               zoomFactor={zoomFactor}
               onSetZoom={setZoomFactor}
               openAdvancedSignal={openAdvancedSeq}
+              onConsumeOpenAdvanced={() => setOpenAdvancedSeq(0)}
               onProfileSaved={(next) => {
                 setProfile(next)
                 if (serverOnlineRef.current) {

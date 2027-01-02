@@ -2,6 +2,7 @@
 // bukan di localStorage browser. Browser hanya pernah melihat status terkonfigurasi
 // dan bentuk tersamar (masked) dari kunci tersebut.
 import { apiHeaders } from './apiAuth'
+import { saveGroqQuotaMap } from './groqQuota'
 
 export type GroqKeyStatus = {
   configured: boolean
@@ -61,6 +62,7 @@ export async function testGroqKey(key: string): Promise<{ ok: boolean; message: 
       body: JSON.stringify({ key: key.trim() }),
     })
     const data = await res.json().catch(() => ({}))
+    saveGroqQuotaMap(data.rateLimits)
     if (data.ok) return { ok: true, message: `Berhasil terhubung ke Groq! Model aktif: ${data.model}` }
     return { ok: false, message: data.message || 'Gagal terhubung ke Groq' }
   } catch {

@@ -211,8 +211,8 @@ test('F-A3 & F-A4: no bogus cards on refusals, out-of-range tool args, or add-pr
           message: {
             content: 'Perubahan tidak valid.',
             tool_calls: [
-              { id: 'tc-big', type: 'function', function: { name: 'adjust_stock', arguments: JSON.stringify({ product_id: 'p1', delta: 999999999, reason: 'Uji' }) } },
-              { id: 'tc-neg', type: 'function', function: { name: 'adjust_stock', arguments: JSON.stringify({ product_id: 'p1', delta: -500, reason: 'Rusak' }) } },
+              { id: 'tc-big', type: 'function', function: { name: 'adjust_stock', arguments: JSON.stringify({ product_id: ['p1'], delta: 999999999, reason: 'Uji' }) } },
+              { id: 'tc-neg', type: 'function', function: { name: 'adjust_stock', arguments: JSON.stringify({ product_id: ['p1'], delta: -500, reason: 'Rusak' }) } },
             ],
           },
         }],
@@ -289,8 +289,11 @@ test('F-A1/F-A2/F-A3/F-A4 (local engine): today-only profit with HPP and strict 
 
   await input.fill('Tambah produk baru: es krim QA AI Test, harga Rp 7.000, stok 5')
   await input.press('Enter')
-  await expect(log).toContainText('Tambah Produk')
-  await expect(page.locator('.tool-call-card')).toHaveCount(0)
+  await expect(log).toContainText('pendaftaran produk baru')
+  const addCard = page.locator('.tool-call-card').filter({ hasText: 'Pendaftaran Produk' }).first()
+  await expect(addCard).toBeVisible()
+  await expect(addCard).toContainText('es krim QA AI Test')
+  await expect(addCard).toContainText('7.000')
 
   await input.fill('Catat penjualan 100 Matcha Cup tunai')
   await input.press('Enter')
@@ -313,7 +316,7 @@ test('AI harness rejects invalid payment enum, empty reason, and ```json prose b
               content: '',
               tool_calls: [
                 { id: 'tc-bad-pay', type: 'function', function: { name: 'record_sale', arguments: JSON.stringify({ items: [{ product_id: 'p1', quantity: 1 }], payment: 'Bitcoin' }) } },
-                { id: 'tc-empty-reason', type: 'function', function: { name: 'adjust_stock', arguments: JSON.stringify({ product_id: 'p1', delta: 2, reason: '   ' }) } },
+                { id: 'tc-empty-reason', type: 'function', function: { name: 'adjust_stock', arguments: JSON.stringify({ product_id: ['p1'], delta: 2, reason: '   ' }) } },
               ],
             },
           }],
@@ -426,7 +429,7 @@ test('AI replays structured tool_calls history and retries hallucinated card cla
           message: {
             content: '',
             tool_calls: [
-              { id: 'tc-retry-1', type: 'function', function: { name: 'adjust_stock', arguments: JSON.stringify({ product_id: 'p4', delta: 5, reason: 'Restok supplier' }) } },
+              { id: 'tc-retry-1', type: 'function', function: { name: 'adjust_stock', arguments: JSON.stringify({ product_id: ['p4'], delta: 5, reason: 'Restok supplier' }) } },
             ],
           },
         }],

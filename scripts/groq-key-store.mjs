@@ -21,13 +21,15 @@ const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 const KEY_PATTERN = /^gsk_[A-Za-z0-9_-]{8,}$/
 const MODEL_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/
 const MAX_BODY_BYTES = 1024 * 1024
-const MAX_MESSAGES = 18
-const MAX_SINGLE_MESSAGE_CHARS = 16_000
-const MAX_TOTAL_MESSAGE_CHARS = 20_000
+const MAX_MESSAGES = 40
+const MAX_SINGLE_MESSAGE_CHARS = 20_000
+const MAX_TOTAL_MESSAGE_CHARS = 64_000
+const MAX_TOOLS = 20
 const MAX_COMPLETION_TOKENS = 2048
 const UPSTREAM_TIMEOUT_MS = 60_000
 const TOKEN_HEADER = 'x-globaliti-token'
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+const ALLOWED_ROLES = new Set(['system', 'user', 'assistant', 'tool'])
 
 // Rantai model aktif Groq (diverifikasi lewat /v1/models): qwen/qwen3.8-27b mendukung parallel tool calling.
 const TEST_MODELS = [
@@ -95,16 +97,46 @@ const readBody = async (req) => {
   })
 }
 
-const sendJson = (res, status, payload) => {
+const sendJson = (res, status, payload, extraHeaders = {}) => {
   if (typeof res.status === 'function' && typeof res.json === 'function') {
     res.setHeader('Cache-Control', 'no-store')
+    for (const [k, v] of Object.entries(extraHeaders)) res.setHeader(k, v)
     return res.status(status).json(payload)
   }
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    ...extraHeaders,
   })
   res.end(JSON.stringify(payload))
+}
+
+const RATE_LIMIT_HEADERS = [
+  'x-ratelimit-limit-requests',
+  'x-ratelimit-remaining-requests',
+  'x-ratelimit-reset-requests',
+  'x-ratelimit-limit-tokens',
+  'x-ratelimit-remaining-tokens',
+  'x-ratelimit-reset-tokens',
+  'retry-after',
+]
+
+const pickRateLimitHeaders = (headers, model = '') => {
+  const out = {}
+  if (headers && typeof headers.get === 'function') {
+    for (const name of RATE_LIMIT_HEADERS) {
+      const value = headers.get(name)
+      if (value !== null && value !== '') out[name] = value
+    }
+  }
+  if (model) out['x-globaliti-model'] = model
+  return out
+}
+
+const parseRateLimitSnapshot = (headers, model) => {
+  const picked = pickRateLimitHeaders(headers)
+  if (Object.keys(picked).length === 0) return null
+  return { model, receivedAt: Date.now(), headers: picked }
 }
 
 const hostnameOf = (host = '') => {
@@ -186,6 +218,9 @@ function normalizeChatBody(raw) {
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
       throw new HttpError(400, 'Format pesan tidak valid')
     }
+    if (!ALLOWED_ROLES.has(msg.role)) {
+      throw new HttpError(400, 'Peran pesan tidak valid')
+    }
     if (typeof msg.content === 'string') {
       if (msg.content.length > MAX_SINGLE_MESSAGE_CHARS) {
         throw new HttpError(413, 'Pesan terlalu panjang untuk diproses asisten AI')
@@ -194,9 +229,23 @@ function normalizeChatBody(raw) {
     } else if (msg.content !== null && msg.content !== undefined) {
       throw new HttpError(400, 'Isi pesan tidak valid')
     }
+    if (Array.isArray(msg.tool_calls)) {
+      for (const tc of msg.tool_calls) {
+        const argStr = tc?.function?.arguments
+        if (typeof argStr === 'string') totalChars += argStr.length
+      }
+    }
   }
   if (totalChars > MAX_TOTAL_MESSAGE_CHARS) {
     throw new HttpError(413, 'Total panjang percakapan melebihi batas maksimum asisten AI')
+  }
+  if (body.tools !== undefined) {
+    if (!Array.isArray(body.tools) || body.tools.length > MAX_TOOLS) {
+      throw new HttpError(400, 'Jumlah tool tidak valid')
+    }
+  }
+  if (body.model.startsWith('openai/gpt-oss-')) {
+    delete body.parallel_tool_calls
   }
   for (const key of ['max_tokens', 'max_completion_tokens']) {
     if (key in body) body[key] = Math.min(Math.max(1, Math.floor(Number(body[key])) || 1), MAX_COMPLETION_TOKENS)
@@ -266,6 +315,12 @@ async function handleRequest(req, res, pathname) {
       throw new HttpError(415, 'Content-Type harus application/json')
     }
     const body = normalizeChatBody(raw)
+    let requestedModel = ''
+    try {
+      requestedModel = String(JSON.parse(body).model || '')
+    } catch {
+      requestedModel = ''
+    }
     const abort = new AbortController()
     res.on('close', () => abort.abort())
     let upstream
@@ -279,16 +334,18 @@ async function handleRequest(req, res, pathname) {
     } catch {
       throw new HttpError(502, 'Gagal menghubungi Groq')
     }
+    const rateHeaders = pickRateLimitHeaders(upstream.headers, requestedModel)
     if (!upstream.ok) {
       const errJson = await upstream.json().catch(() => null)
       const message = sanitizeUpstreamError(upstream.status, errJson)
-      sendJson(res, upstream.status, { ok: false, error: { message } })
+      sendJson(res, upstream.status, { ok: false, error: { message } }, rateHeaders)
       return true
     }
     // Alirkan jawaban Groq apa adanya supaya streaming SSE di browser tetap jalan.
     res.writeHead(upstream.status, {
       'Content-Type': upstream.headers.get('content-type') || 'application/json',
       'Cache-Control': 'no-store',
+      ...rateHeaders,
     })
     if (upstream.body) {
       Readable.fromWeb(upstream.body).on('error', () => res.end()).pipe(res)
@@ -300,6 +357,8 @@ async function handleRequest(req, res, pathname) {
 
   if (pathname === '/api/groq/test' && req.method === 'POST') {
     let key = readKey()
+    let preferredModel = ''
+    let singleModel = false
     const raw = await readBody(req)
     if (raw && raw.trim()) {
       if (!String(req.headers['content-type'] || '').toLowerCase().includes('application/json')) {
@@ -317,19 +376,29 @@ async function handleRequest(req, res, pathname) {
       }
       const candidate = typeof payload.key === 'string' ? payload.key.trim() : ''
       if (candidate) key = candidate
+      if (typeof payload.model === 'string' && TEST_MODELS.includes(payload.model.trim())) {
+        preferredModel = payload.model.trim()
+      }
+      singleModel = payload.singleModel === true
     }
     if (!key) throw new HttpError(400, 'Masukkan kunci API terlebih dahulu.')
+    const modelsToTry = preferredModel
+      ? (singleModel ? [preferredModel] : [preferredModel, ...TEST_MODELS.filter((m) => m !== preferredModel)])
+      : TEST_MODELS
+    const rateLimits = {}
     let lastErr = ''
-    for (const model of TEST_MODELS) {
+    for (const model of modelsToTry) {
       try {
         const upstream = await fetch(GROQ_ENDPOINT, {
           method: 'POST',
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model, messages: [{ role: 'user', content: 'tes koneksi' }], max_tokens: 5 }),
+          body: JSON.stringify({ model, messages: [{ role: 'user', content: 'tes koneksi' }], max_tokens: singleModel ? 1 : 5 }),
           signal: AbortSignal.timeout(15_000),
         })
+        const snap = parseRateLimitSnapshot(upstream.headers, model)
+        if (snap) rateLimits[model] = snap
         if (upstream.ok) {
-          sendJson(res, 200, { ok: true, model })
+          sendJson(res, 200, { ok: true, model, rateLimits })
           return true
         }
         const errJson = await upstream.json().catch(() => null)
@@ -338,7 +407,7 @@ async function handleRequest(req, res, pathname) {
         lastErr = error instanceof Error && error.name === 'TimeoutError' ? 'Groq tidak merespons' : 'Koneksi jaringan gagal'
       }
     }
-    sendJson(res, 200, { ok: false, message: `Gagal terhubung ke Groq: ${lastErr}` })
+    sendJson(res, 200, { ok: false, message: `Gagal terhubung ke Groq: ${lastErr}`, rateLimits })
     return true
   }
 

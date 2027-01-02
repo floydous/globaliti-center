@@ -180,6 +180,27 @@ export function apiCreateSale(payload: { items: SaleItem[]; payment: 'Tunai' | '
   })
 }
 
+export function apiUpdateSale(
+  saleId: string,
+  payload: {
+    itemUpdates?: Array<{ productId: string; quantity: number }>
+    payment?: 'Tunai' | 'QRIS'
+    date?: string
+  }
+) {
+  return requestJson<{
+    rev: number
+    saleId: string
+    deletedSale: boolean
+    sale: Sale | null
+    products: Product[]
+  }>(`/api/db/sales/${encodeURIComponent(saleId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
 export function apiCancelSaleItem(saleId: string, productId: string, quantity: number) {
   return requestJson<{
     rev: number
@@ -252,6 +273,17 @@ export function apiCreateExpense(payload: Omit<Expense, 'id'> & { id?: string })
   })
 }
 
+export function apiUpdateExpense(
+  id: string,
+  payload: { label?: string; amount?: number; date?: string }
+) {
+  return requestJson<{ rev: number; expense: Expense }>(`/api/db/expenses/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
 export function apiDeleteExpense(id: string) {
   return requestJson<{ rev: number; deletedId: string }>(`/api/db/expenses/${encodeURIComponent(id)}`, {
     method: 'DELETE',
@@ -310,6 +342,78 @@ export async function fetchNetworkStatus(): Promise<ServerNetworkStatus | null> 
     return json.ok ? (json as ServerNetworkStatus) : null
   } catch {
     return null
+  }
+}
+
+const RETURN_ORIGIN_KEY = 'globaliti_return_origin'
+
+function normalizeLocalReturnOrigin(raw: string | null): string {
+  if (!raw) return ''
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return ''
+    if (parsed.username || parsed.password) return ''
+    const host = parsed.hostname.toLowerCase()
+    if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') return ''
+    return parsed.origin
+  } catch {
+    return ''
+  }
+}
+
+export function captureReturnOrigin(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    const url = new URL(window.location.href)
+    const raw = url.searchParams.get('returnTo')
+    if (raw !== null) {
+      const valid = normalizeLocalReturnOrigin(raw)
+      if (valid) sessionStorage.setItem(RETURN_ORIGIN_KEY, valid)
+      url.searchParams.delete('returnTo')
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+      if (valid) return valid
+    }
+    return normalizeLocalReturnOrigin(sessionStorage.getItem(RETURN_ORIGIN_KEY))
+  } catch {
+    return ''
+  }
+}
+
+export function getReturnOrigin(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    return normalizeLocalReturnOrigin(sessionStorage.getItem(RETURN_ORIGIN_KEY))
+  } catch {
+    return ''
+  }
+}
+
+export function clearReturnOrigin(): void {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.removeItem(RETURN_ORIGIN_KEY)
+  } catch {}
+}
+
+export async function probeRemoteServer(url: string): Promise<{
+  ok: boolean
+  url?: string
+  rev?: number
+  error?: string
+}> {
+  try {
+    const res = await fetch('/api/network/probe', {
+      method: 'POST',
+      headers: storeHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ url }),
+    })
+    const json = await res.json().catch(() => null)
+    if (!res.ok) {
+      return { ok: false, error: json?.error || `Permintaan gagal (HTTP ${res.status})` }
+    }
+    return json && typeof json === 'object' ? json : { ok: false, error: 'Respons server tidak valid.' }
+  } catch {
+    return { ok: false, error: 'Gagal menghubungi server lokal untuk memeriksa alamat.' }
   }
 }
 
@@ -392,7 +496,8 @@ export async function runDailyBackup(): Promise<{ ok: boolean; message?: string 
   try {
     const res = await fetch('/api/db/backups/run', {
       method: 'POST',
-      headers: storeHeaders(),
+      headers: storeHeaders({ 'Content-Type': 'application/json' }),
+      body: '{}',
     })
     if (!res.ok) return { ok: false }
     const json = await res.json()

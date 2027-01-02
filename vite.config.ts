@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { handleGroqApi } from './scripts/groq-key-store.mjs'
 import { handleSqliteApi } from './scripts/sqlite-store.mjs'
+import { handleNetworkApi } from './scripts/serve.mjs'
 
 // Endpoint lokal untuk SQLite dan kunci API Groq.
 const localBackendApi = (): Plugin => ({
@@ -10,6 +11,9 @@ const localBackendApi = (): Plugin => ({
   configureServer(server) {
     server.middlewares.use(async (req, res, next) => {
       const pathname = (req.url || '').split('?')[0]
+      if (pathname === '/api/health' || pathname.startsWith('/api/network')) {
+        if (await handleNetworkApi(req, res, pathname)) return
+      }
       if (pathname.startsWith('/api/db')) {
         if (await handleSqliteApi(req, res, pathname)) return
       }

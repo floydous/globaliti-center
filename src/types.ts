@@ -47,10 +47,22 @@ export type PaymentHotkeys = {
 export type AiActionType =
   | 'adjust_stock'
   | 'record_sale'
+  | 'update_sale'
+  | 'cancel_sale_item'
   | 'record_expense'
+  | 'update_expense'
+  | 'delete_expense'
   | 'add_product'
+  | 'update_product'
+  | 'toggle_product_active'
+  | 'delete_product'
   | 'update_price'
   | 'update_payment_hotkeys'
+  | 'update_profile'
+  | 'run_backup'
+  | 'clear_sample_data'
+  | 'reset_all_stock'
+  | 'reset_finance'
 
 export type AiAction = {
   id: string

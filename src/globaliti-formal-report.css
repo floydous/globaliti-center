@@ -15,7 +15,7 @@
   display: flex;
   flex-direction: column;
   overscroll-behavior: contain;
-  background: rgba(18, 23, 28, 0.52);
+  background: rgba(18, 23, 28, 0.44);
   backdrop-filter: blur(3px);
   overflow-y: auto;
   padding: 20px 16px;

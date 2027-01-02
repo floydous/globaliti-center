@@ -34,8 +34,14 @@ export function normalizeProfile(input: unknown): BusinessProfile {
   const source = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const profile: BusinessProfile = { ...DEFAULT_PROFILE }
   if (typeof source.unitName === 'string' && source.unitName.trim()) profile.unitName = source.unitName.trim().slice(0, 160)
+  for (const key of ['schoolName', 'foundationName', 'address', 'phone', 'email', 'website'] as const) {
+    if (typeof source[key] === 'string') profile[key] = source[key].trim().slice(0, 300)
+  }
   const cash = Number(source.openingCash)
   if (Number.isFinite(cash) && cash >= 0 && cash <= 1e12) profile.openingCash = Math.round(cash)
+  if (typeof source.costRatioPercent === 'number' && Number.isFinite(source.costRatioPercent) && source.costRatioPercent >= 0 && source.costRatioPercent <= 100) {
+    profile.costRatioPercent = source.costRatioPercent
+  }
   return profile
 }
 

@@ -445,7 +445,7 @@
   .print-page,
   .finance-page,
   .settings-page {
-    animation: gc-view-in 240ms var(--gc-ease-spring) both;
+    animation: gc-view-in 240ms var(--gc-ease-spring) backwards;
   }
 }
 

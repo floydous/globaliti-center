@@ -36,7 +36,11 @@ export default function FloatingAssistant({
   return (
     <>
       <div id="assistant-panel" className="assistant-panel" ref={panel} hidden={!open} role="dialog" aria-labelledby="assistant-title" onKeyDown={(event) => {
-        if (event.key === 'Escape' && open) { event.stopPropagation(); close() }
+        if (event.key === 'Escape' && open) {
+          if (event.defaultPrevented || panel.current?.querySelector(':popover-open')) return
+          event.stopPropagation()
+          close()
+        }
       }}>
         <header className="assistant-panel-header">
           <div className="assistant-panel-brand">

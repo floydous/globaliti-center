@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
+  ArrowsClockwise,
   Check,
   Copy,
+  Database,
+  GearSix,
   Key,
   Keyboard,
   Lightning,
+  NotePencil,
   Package,
   PaperPlaneTilt,
   PencilSimple,
@@ -13,24 +17,45 @@ import {
   ShoppingCart,
   Sparkle,
   Tag,
+  Trash,
   Warning,
   X,
 } from '@phosphor-icons/react'
 import MarkdownContent from './MarkdownContent'
+import AiQuotaWidget from './AiQuotaWidget'
 import { SYSTEM_MANUAL_MD } from '../docs/systemManual'
 import type { AiAction, AiMessage, Expense, PaymentHotkeys, Product, Sale } from '../types'
-import { estimateCost } from '../lib/hpp'
 import { apiHeaders } from '../lib/apiAuth'
-import { costRatio, type BusinessProfile } from '../lib/business'
-import { localDateKey } from '../lib/dailySales'
+import { type BusinessProfile } from '../lib/business'
+import { fetchGroqKeyStatus } from '../lib/groqKey'
+import {
+  CONTEXT_BUDGET_CHARS,
+  loadGroqQuotaStore,
+  parseGroqRateLimitHeaders,
+  saveGroqQuotaSnapshot,
+  type ContextWindowEstimate,
+  type GroqQuotaStore,
+} from '../lib/groqQuota'
+import { fetchBackupList, fetchNetworkStatus } from '../lib/store'
 
-const MAX_AI_AMOUNT = 1_000_000_000
-const AI_HOTKEY_PATTERN = /^(F([1-9]|1[0-2])|[A-Za-z0-9])$/
-const MAX_HISTORY_MESSAGES = 6
-const MAX_HISTORY_ITEM_CHARS = 600
-const MAX_HISTORY_TOTAL_CHARS = 2_400
-const MAX_USER_INPUT_CHARS = 2_000
-const MAX_AI_COMPLETION_TOKENS = 1_200
+import {
+  MAX_USER_INPUT_CHARS,
+  MAX_AI_COMPLETION_TOKENS,
+  MAX_READ_TOOL_ROUNDS,
+  GROQ_FALLBACK_CHAIN,
+  MODEL_CAPABILITIES,
+  GROQ_TOOLS,
+  WRITE_ONLY_GROQ_TOOLS,
+  TEXT_ACTION_FALLBACK_GUIDE,
+  formatRupiah,
+  parseValidatedAction as parseValidatedActionStrict,
+  actionDedupeKey,
+  claimsWriteWithoutTool,
+  buildConversationHistory,
+  buildSystemPrompt,
+  isSimpleGreeting,
+  executeReadQuery as executeReadQueryStrict,
+} from '../lib/aiHarness'
 
 const QUICK_PROMPTS = [
   'Produk apa yang stoknya menipis?',
@@ -38,6 +63,8 @@ const QUICK_PROMPTS = [
   'Transaksi terakhir beli apa?',
   'Cara mencatat beban operasional',
 ]
+
+type AiActionReturn = Promise<boolean | string> | boolean | string | void
 
 type AiViewProps = {
   products: Product[]
@@ -49,23 +76,29 @@ type AiViewProps = {
   onUpdateMessages: React.Dispatch<React.SetStateAction<AiMessage[]>>
   onCommitMessages?: (messages: AiMessage[]) => void
   onReplaceMessages?: (messages: AiMessage[]) => void
-  onAdjustStock: (productId: string, delta: number, reason: string) => boolean | void
-  onRecordSale?: (items: Array<{ productId: string; quantity: number; price: number }>, payment: 'Tunai' | 'QRIS') => boolean | void
-  onRecordExpense?: (description: string, amount: number) => boolean | void
-  onUpdatePrice?: (productId: string, newPrice: number) => boolean | void
-  onAddProduct?: (product: Omit<Product, 'id' | 'active'>) => boolean | void
+  onAdjustStock: (productId: string, delta: number, reason: string) => AiActionReturn
+  onRecordSale?: (items: Array<{ productId: string; quantity: number; price: number }>, payment: 'Tunai' | 'QRIS') => AiActionReturn
+  onUpdateSale?: (saleId: string, updates: { itemUpdates?: Array<{ productId: string; quantity: number }>; payment?: 'Tunai' | 'QRIS'; date?: string }) => AiActionReturn
+  onCancelSaleItem?: (saleId: string, productId: string, quantity: number) => AiActionReturn
+  onRecordExpense?: (description: string, amount: number) => AiActionReturn
+  onUpdateExpense?: (expenseId: string, updates: { label?: string; amount?: number; date?: string }) => AiActionReturn
+  onDeleteExpense?: (expenseId: string) => AiActionReturn
+  onUpdatePrice?: (productId: string, newPrice: number) => AiActionReturn
+  onAddProduct?: (product: Omit<Product, 'id' | 'active'>) => AiActionReturn
+  onUpdateProduct?: (productId: string, updates: Partial<Pick<Product, 'name' | 'barcode' | 'price' | 'stock' | 'barcodeGenerated'>>) => AiActionReturn
+  onToggleProductActive?: (productId: string, active: boolean) => AiActionReturn
+  onDeleteProduct?: (productId: string) => AiActionReturn
+  onUpdateProfile?: (updates: Partial<BusinessProfile>) => AiActionReturn
+  onRunBackup?: () => AiActionReturn
+  onClearSampleData?: () => AiActionReturn
+  onResetAllStock?: () => AiActionReturn
+  onResetFinance?: (restoreStock: boolean) => AiActionReturn
+  deletedProductIds?: string[]
   variant?: 'page' | 'floating'
   paymentHotkeys?: PaymentHotkeys
-  onUpdatePaymentHotkeys?: (hotkeys: PaymentHotkeys) => boolean | void
+  onUpdatePaymentHotkeys?: (hotkeys: PaymentHotkeys) => AiActionReturn
   onOpenSettings?: () => void
 }
-
-const formatRupiah = (value: number) =>
-  new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0,
-  }).format(value)
 
 export default function AiView({
   products,
@@ -79,9 +112,22 @@ export default function AiView({
   onReplaceMessages,
   onAdjustStock,
   onRecordSale,
+  onUpdateSale,
+  onCancelSaleItem,
   onRecordExpense,
+  onUpdateExpense,
+  onDeleteExpense,
   onUpdatePrice,
   onAddProduct,
+  onUpdateProduct,
+  onToggleProductActive,
+  onDeleteProduct,
+  onUpdateProfile,
+  onRunBackup,
+  onClearSampleData,
+  onResetAllStock,
+  onResetFinance,
+  deletedProductIds = [],
   variant = 'page',
   paymentHotkeys,
   onUpdatePaymentHotkeys,
@@ -93,9 +139,19 @@ export default function AiView({
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
+  const [applyErrors, setApplyErrors] = useState<Record<string, string>>({})
+  const [applyingIds, setApplyingIds] = useState<Record<string, boolean>>({})
+  const [quotaStore, setQuotaStore] = useState<GroqQuotaStore>(() => loadGroqQuotaStore())
+  const [quotaOpen, setQuotaOpen] = useState(false)
+  const [lastContextEstimate, setLastContextEstimate] = useState<ContextWindowEstimate | null>(null)
+  const rawComposerId = useId().replace(/:/g, '')
+  const composerAnchorName = `--ai-composer-bar-${rawComposerId}`
   const listRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
   const editInputRef = useRef<HTMLTextAreaElement>(null)
   const copyTimerRef = useRef<number | null>(null)
+  const groqEnabledRef = useRef(groqEnabled)
+  groqEnabledRef.current = groqEnabled
 
   useEffect(() => {
     setEngineError(null)
@@ -131,1319 +187,481 @@ export default function AiView({
     switch (type) {
       case 'record_sale':
         return { label: 'Pencatatan Penjualan', icon: <ShoppingCart size={15} /> }
+      case 'update_sale':
+        return { label: 'Koreksi Nota', icon: <NotePencil size={15} /> }
+      case 'cancel_sale_item':
+        return { label: 'Retur / Batal Item Nota', icon: <ArrowsClockwise size={15} /> }
       case 'adjust_stock':
         return { label: 'Penyesuaian Stok', icon: <Package size={15} /> }
       case 'record_expense':
         return { label: 'Pengeluaran Toko', icon: <Receipt size={15} /> }
+      case 'update_expense':
+        return { label: 'Perbarui Beban', icon: <NotePencil size={15} /> }
+      case 'delete_expense':
+        return { label: 'Hapus Beban', icon: <Trash size={15} /> }
       case 'update_price':
         return { label: 'Perubahan Harga', icon: <Tag size={15} /> }
       case 'update_payment_hotkeys':
         return { label: 'Pintasan Hotkey Kasir', icon: <Keyboard size={15} /> }
       case 'add_product':
         return { label: 'Pendaftaran Produk', icon: <PlusCircle size={15} /> }
+      case 'update_product':
+        return { label: 'Perbarui Produk', icon: <NotePencil size={15} /> }
+      case 'toggle_product_active':
+        return { label: 'Status Aktif Produk', icon: <Package size={15} /> }
+      case 'delete_product':
+        return { label: 'Hapus Produk', icon: <Trash size={15} /> }
+      case 'update_profile':
+        return { label: 'Profil & Pengaturan Usaha', icon: <GearSix size={15} /> }
+      case 'run_backup':
+        return { label: 'Cadangan Database', icon: <Database size={15} /> }
+      case 'clear_sample_data':
+        return { label: 'Hapus Data Contoh', icon: <Trash size={15} /> }
+      case 'reset_all_stock':
+        return { label: 'Nolkan Semua Stok', icon: <Warning size={15} /> }
+      case 'reset_finance':
+        return { label: 'Reset Data Keuangan', icon: <Warning size={15} /> }
       default:
         return { label: 'Tindakan Sistem', icon: <Lightning size={15} /> }
     }
   }
 
-  const hasWord = (text: string, words: string[]): boolean => {
-    return words.some((word) => {
-      const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      const regex = new RegExp(`(?:^|[^a-zA-Z0-9_-])${escaped}(?:$|[^a-zA-Z0-9_-])`, 'i')
-      return regex.test(text)
+  const captureQuotaHeaders = (headers: Headers, modelName: string) => {
+    const snap = parseGroqRateLimitHeaders(headers, modelName)
+    if (snap) setQuotaStore(saveGroqQuotaSnapshot(snap))
+  }
+
+  const toolsJsonChars = useMemo(() => JSON.stringify(GROQ_TOOLS).length, [])
+
+  const contextEstimate = useMemo<ContextWindowEstimate>(() => {
+    if (!quotaOpen && lastContextEstimate) return lastContextEstimate
+    if (!groqEnabled) {
+      return { instructionsChars: 0, conversationChars: 0, budgetChars: CONTEXT_BUDGET_CHARS }
+    }
+    const probeText = input.trim()
+    const { messages: convMsgs, historyChars } = buildConversationHistory([...messages, { id: 'draft', role: 'user', text: probeText, time: '' }])
+    const promptStr = buildSystemPrompt({
+      userText: probeText,
+      products,
+      sales,
+      expenses,
+      profile,
+      paymentHotkeys,
+      manualMd: SYSTEM_MANUAL_MD,
+      historyChars,
     })
-  }
-
-  // Helper untuk mengekstrak kuantitas unit tanpa tertipu reduplikasi (hal2) atau nominal uang (Rp 7.000)
-  const extractQuantity = (text: string): number | null => {
-    const cleaned = text
-      .replace(/[a-zA-Z]+2\b/g, '')
-      .replace(/\brp\s*\d[\d.,]*/gi, ' ')
-      .replace(/\bharga\s+\d[\d.,]*/gi, ' ')
-      .replace(/\b\d{1,3}(?:\.\d{3})+\b/g, ' ')
-    const patternMatch = cleaned.match(/(?:[+]|nambah\w*|tambah\w*|restok\w*|restock\w*|re-stok|masuk\w*|kirim\w*|pasok\w*|ada|sebanyak|isi\w*|stok|beli\w*|laku|terjual|rusak|pecah|mencair)?\s*(\b\d+\b)\s*(?:cup|cone|stick|pcs|buah|unit|biji|porsi|halaman|hal)?/i)
-    const standaloneMatch = cleaned.match(/\b\d+\b/)
-    const numStr = patternMatch && patternMatch[1] ? patternMatch[1] : (standaloneMatch ? standaloneMatch[0] : null)
-    if (!numStr) return null
-    const val = parseInt(numStr, 10)
-    return isNaN(val) ? null : val
-  }
-
-  // Helper untuk mengekstrak nominal uang Rupiah (mendukung pemisah ribuan titik seperti 7.000 atau 50.000)
-  const extractAmount = (text: string): number | null => {
-    const cleaned = text.replace(/[a-zA-Z]+2\b/g, '')
-    const matches = cleaned.match(/\d{1,3}(?:\.\d{3})+|\d+/g)
-    if (!matches || matches.length === 0) return null
-    const raw = matches[matches.length - 1].replace(/\./g, '')
-    const val = parseInt(raw, 10)
-    return Number.isSafeInteger(val) ? val : null
-  }
-
-  // Helper untuk mencari produk yang disebut dalam teks (lengkap atau kata kunci spesifik)
-  const findProductInText = (text: string): Product | undefined => {
-    const t = text.toLowerCase()
-    // 1. Coba match nama lengkap (misal: "vanilla cone", "matcha cup", "strawberry cup")
-    const exact = products.find((p) => t.includes(p.name.toLowerCase()))
-    if (exact) return exact
-
-    // 2. Coba match kata unik nama produk atau kata rasa
-    return products.find((p) => {
-      const words = p.name.toLowerCase().split(' ')
-      return words.some((w) => w.length >= 4 && t.includes(w))
-    })
-  }
-
-  // Engine Local Tool Handler / Intelligent Assistant
-  const processQuery = (query: string, history: AiMessage[] = []): { text: string; action?: AiAction; actions?: AiAction[] } => {
-    const q = query.toLowerCase().trim()
-
-    // 1. Salam / Sapaan Ramah (Halo, Hai, Pagi, Siang, Malam, Tes, Assalamualaikum, dsb)
-    const isGreeting = /^(halo|hai|hi|hey|hei|pagi|siang|sore|malam|selamat pagi|selamat siang|selamat sore|selamat malam|tes|test|halo\?|assalamualaikum)[\s?!.]*$/i.test(q)
-    if (isGreeting) {
-      return {
-        text: 'Halo! Ada yang bisa saya bantu untuk operasional kasir atau cek stok es krim hari ini? Anda bisa tanya stok, minta bantu catat barang keluar/masuk, atau cek penjualan.',
-      }
-    }
-
-    // 2. Ucapan Terima Kasih / Closing
-    if (/^(terima kasih|makasih|thanks|thank you|matur suksma|mantap|siap|sip)[\s?!.]*$/i.test(q)) {
-      return {
-        text: 'Sama-sama! Senang bisa membantu kelancaran operasional toko. Semangat melayani pelanggan!',
-      }
-    }
-
-    // 2a. Intent Mengingat Percakapan Sebelumnya / Memory Recall
-    // Contoh: "apakah kamu ingat hal2 yang aku bicarakan sebelumnya", "kamu ingat apa yang kita bicarakan tadi?", "tadi aku bilang apa?"
-    const isRecallIntent =
-      /(?:ingat|mengingat|percakapan|obrolan|bicara|bahas|ngomong|tadi)\b/i.test(q) &&
-      /(?:kamu|ingat|apa\s+saja|hal|tadi|sebelumnya|riwayat|rekap|sebelum)/i.test(q) &&
-      !hasWord(q, ['stok', 'beli', 'jual', 'beban', 'harga'])
-
-    if (isRecallIntent) {
-      const userTurns = history.filter((m) => m.role === 'user')
-      if (userTurns.length === 0) {
-        return {
-          text: 'Tentu, saya siap mengingat percakapan kita! Sesi ini baru dimulai dan belum ada pesan sebelumnya. Ada yang ingin Anda diskusikan atau tanyakan seputar kasir dan stok toko?',
-        }
-      }
-
-      const recapLines: string[] = []
-      history.forEach((m) => {
-        if (m.role === 'user') {
-          recapLines.push(`- **Anda:** "${m.text}"`)
-        } else if (m.action) {
-          recapLines.push(`  ↳ *Tindakan sistem disiapkan:* ${m.action.description} (${m.action.status === 'applied' ? 'Telah Diterapkan' : 'Siap Diterapkan'})`)
-        }
-      })
-
-      return {
-        text: `Tentu, saya mengingat seluruh percakapan kita dalam sesi ini:\n\n${recapLines.slice(-6).join('\n')}\n\nSeluruh konteks ini tersimpan aman dalam sesi kasir saat ini. Ada hal lain yang ingin Anda kelola atau tindaklanjuti?`,
-      }
-    }
-
-    // 5.5 Cek Pelanggan / Transaksi Penjualan Terakhir di Kasir POS
-    // Contoh: "pelanggan terakhir ada beli apa ya?", "nota terakhir beli apa", "pembeli terakhir"
-    if (
-      q.includes('pelanggan terakhir') ||
-      q.includes('pembeli terakhir') ||
-      q.includes('nota terakhir') ||
-      q.includes('transaksi terakhir') ||
-      q.includes('transaksi paling baru') ||
-      q.includes('terakhir beli apa') ||
-      q.includes('tadi beli apa') ||
-      q.includes('struk terakhir') ||
-      ((q.includes('terakhir') || q.includes('paling baru') || q.includes('tadi')) && (q.includes('beli') || q.includes('nota') || q.includes('transaksi') || q.includes('pelanggan') || q.includes('pembeli')))
-    ) {
-      const sortedSales = [...sales].sort((a, b) => b.id.localeCompare(a.id))
-      const last = sortedSales[0]
-      if (!last) {
-        return {
-          text: 'Belum ada transaksi penjualan kasir POS yang tercatat hari ini.',
-        }
-      }
-
-      const itemsDetail = last.items
-        .map((it) => {
-          const p = products.find((prod) => prod.id === it.productId)
-          const name = p ? p.name : it.productId
-          return `- **${name}**: ${it.quantity} × ${formatRupiah(it.price)} = **${formatRupiah(it.price * it.quantity)}**`
-        })
-        .join('\n')
-
-      return {
-        text: `Halo! Pelanggan terakhir yang bertransaksi tercatat pada **Nota ${last.id}** pukul **${last.time}**:\n\n${itemsDetail}\n\n- **Total Tagihan:** **${formatRupiah(last.total)}**\n- **Metode Pembayaran:** **${last.payment}**\n\nSeluruh data ini tersimpan aman di basis data kasir POS toko. Ada yang ingin Anda tindak lanjuti?`,
-      }
-    }
-
-    // 5.7 Cek Produk Paling Laku / Terlaris Hari Ini
-    // Contoh: "produk apa yang paling laku hari ini?", "es krim terlaris apa?"
-    if (q.includes('paling laku') || q.includes('terlaris') || q.includes('paling laris') || q.includes('favorit')) {
-      const productSalesCount: Record<string, number> = {}
-      sales.forEach((s) => {
-        s.items.forEach((it) => {
-          productSalesCount[it.productId] = (productSalesCount[it.productId] || 0) + it.quantity
-        })
-      })
-
-      const ranked = Object.entries(productSalesCount).sort((a, b) => b[1] - a[1])
-      if (ranked.length === 0) {
-        return {
-          text: 'Belum ada transaksi penjualan es krim yang tercatat hari ini untuk menghitung produk terlaris.',
-        }
-      }
-
-      const rankList = ranked
-        .map(([pid, qty], idx) => {
-          const p = products.find((prod) => prod.id === pid)
-          return `${idx + 1}. **${p ? p.name : pid}**: terjual **${qty}**`
-        })
-        .join('\n')
-
-      return {
-        text: `Peringkat es krim terlaris hari ini berdasarkan transaksi kasir POS:\n\n${rankList}\n\nSemua data ini dihitung langsung dari riwayat nota kasir hari ini.`,
-      }
-    }
-
-    // Ekstrak angka kuantitas & nominal uang
-    const extractedQty = extractQuantity(q)
-    const extractedAmount = extractAmount(q)
-
-    // Cari produk di pesan saat ini
-    let matchedProduct = findProductInText(q)
-
-    // Deteksi permintaan pendaftaran produk baru (tidak didukung via asisten chat)
-    const isProductCreation = /(?:tambah(?:kan)?|buat|daftar(?:kan)?|input)\s+produk(?:\s+baru)?/i.test(q)
-    if (isProductCreation) {
-      return {
-        text: 'Penambahan produk baru belum dapat dilakukan lewat asisten chat. Silakan buka menu **Katalog & Stok**, lalu klik **Tambah Produk** untuk mengisi barcode, nama, harga jual, dan stok awal.',
-      }
-    }
-
-    // Deteksi intent-intent aksi spesifik
-    const isDamagedOrLost = hasWord(q, ['rusak', 'pecah', 'mencair', 'cair', 'basi', 'hilang', 'kedaluwarsa', 'expired'])
-    const isRestock = (
-      /\b(?:tambah|nambah|restok|restock|re-stok|pasok|kirim|kulak)\w*\b/i.test(q) ||
-      hasWord(q, ['masuk', 'pasokan', 'kiriman', 'kulakan', 'pasok']) ||
-      q.includes('tambah stok') ||
-      q.includes('barang masuk') ||
-      q.includes('stok baru') ||
-      q.includes('belanja stok')
-    ) && !isDamagedOrLost
-
-    const isExplicitSale = hasWord(q, ['jual', 'penjualan', 'transaksi', 'laku', 'terjual']) || q.includes('catat penjualan')
-    const isUnrecordedSale =
-      q.includes('lupa input') || q.includes('lupa masukin') || q.includes('lupa catat') || q.includes('lupa memasukan') || q.includes('belum diinput') || q.includes('belum masuk') ||
-      ((hasWord(q, ['beli', 'membeli']) || q.includes('ada yang beli') || q.includes('seseorang membeli')) && !q.includes('beli bahan') && !q.includes('beli kertas'))
-
-    const isPriceChange = (q.includes('ubah harga') || q.includes('ganti harga') || q.includes('set harga')) && extractedAmount !== null
-
-    const physicalLocations = ['freezer', 'kulkas', 'showcase', 'etalase', 'lemari es', 'gudang', 'rak']
-    const physicalKeywords = ['fisik', 'nyata', 'aslinya', 'sebenarnya', 'riil', 'opname', 'hitung']
-    const hasPhysicalWord = hasWord(q, [...physicalLocations, ...physicalKeywords])
-    const hasDiscrepancyContext = hasWord(q, ['tapi', 'cuma', 'hanya', 'tinggal', 'ternyata', 'kok']) && hasWord(q, ['ada', 'tersisa', 'sisa', 'hitung'])
-    const isPhysicalDiscrepancy = (hasPhysicalWord || hasDiscrepancyContext) && extractedQty !== null && !isRestock && !isDamagedOrLost
-
-    // 2b. Pertanyaan Skeptis / Konfirmasi ("Yakin?", "Beneran?", "Serius?", "Masa sih?")
-    const isSkeptic = /^(yakin\??|beneran\??|serius\??|masa\??|masa sih\??|kamu yakin\??|bener\??)[\s?!.]*$/i.test(q)
-
-    // Cari produk dari riwayat hanya jika konteksnya mengarah pada aksi atau follow-up produk
-    const isProductContext = isSkeptic || isRestock || isPhysicalDiscrepancy || isExplicitSale || isUnrecordedSale || isDamagedOrLost || isPriceChange || hasWord(q, ['stok', 'sisa', 'harga', 'modal', 'barcode', 'yakin', 'beneran', 'serius'])
-    if (!matchedProduct && isProductContext && history.length > 0) {
-      for (let i = history.length - 1; i >= 0; i--) {
-        const p = findProductInText(history[i].text)
-        if (p) {
-          matchedProduct = p
-          break
-        }
-      }
-    }
-    if (isSkeptic) {
-      if (matchedProduct) {
-        return {
-          text: `Berdasarkan catatan sistem kasir saat ini, stok tercatat **${matchedProduct.name}** adalah **${matchedProduct.stock}**.\n\nNamun jika jumlah fisik di freezer berbeda (misalnya ada barang rusak atau penjualan belum sempat diinput), beri tahu saya jumlah aslinya (contoh: *"Di freezer hanya ada 12"*). Saya akan langsung siapkan kartu penyesuaian stok opname agar sistem sinkron dengan fisik.`,
-        }
-      }
-      return {
-        text: `Data yang saya tampilkan berdasarkan catatan transaksi kasir dan mutasi stok saat ini. Jika Anda menemukan selisih dengan fisik di freezer atau toko, beri tahu saya agar bisa disesuaikan.`,
-      }
-    }
-
-    // 2c. Intent Tambah Stok / Restok Barang
-    // Contoh: "Aku baru aja restok dan sekarang nambah 50", "tambahkan 50", "tambah stok Matcha Cup 10", "ada kiriman 20 cone"
-    if (isRestock) {
-      if (matchedProduct) {
-        if (extractedQty !== null && (extractedQty <= 0 || extractedQty > 100000)) {
-          return {
-            text: `Jumlah penambahan stok untuk **${matchedProduct.name}** harus berupa angka bulat antara **1** dan **100.000** unit. Kartu perubahan tidak dibuat.`,
-          }
-        }
-        const qty = extractedQty && extractedQty > 0 ? extractedQty : 10
-        const nextStock = matchedProduct.stock + qty
-        return {
-          text: `Saya telah menyiapkan kartu konfirmasi penambahan stok untuk **${matchedProduct.name}** sebanyak **+${qty}** (stok akan bertambah dari ${matchedProduct.stock} menjadi ${nextStock}).\n\nSilakan klik **Terapkan Perubahan** di bawah jika sudah sesuai fisik barang.`,
-          action: {
-            id: `act-${Date.now()}`,
-            action: 'adjust_stock',
-            description: `Tambah stok ${matchedProduct.name} sebanyak ${qty}`,
-            params: {
-              productId: matchedProduct.id,
-              delta: qty,
-              reason: 'Penambahan stok via asisten AI',
-            },
-            status: 'pending',
-          },
-        }
-      } else {
-        return {
-          text: `Produk mana yang ingin ditambah stoknya? Produk yang tersedia saat ini:\n${products.map((p) => `- ${p.name} (sisa ${p.stock})`).join('\n')}\n\nSebutkan nama produk dan jumlahnya, contoh: *"Tambah stok Vanilla Cone 10"*`,
-        }
-      }
-    }
-
-    // 2d. Intent Selisih Stok Fisik / Stok Opname / Freezer
-    // Contoh: "Tapi di freezer hanya ada 12 cone", "di kulkas cuma ada 10", "fisik cuma 12", "aslinya cuma 12", "ternyata tinggal 12"
-    if (isPhysicalDiscrepancy && matchedProduct && extractedQty !== null) {
-      const physicalStock = extractedQty
-      const systemStock = matchedProduct.stock
-      const delta = physicalStock - systemStock
-      if (physicalStock < 0 || Math.abs(delta) > 100000) {
-        return {
-          text: `Jumlah fisik untuk **${matchedProduct.name}** melebihi batas penyesuaian maksimum (±100.000 unit). Kartu perubahan tidak dibuat.`,
-        }
-      }
-
-      if (delta < 0) {
-        const diff = Math.abs(delta)
-        return {
-          text: `Baik, saya catat ada selisih fisik untuk **${matchedProduct.name}**:\n\n- **Catatan Sistem:** ${systemStock}\n- **Fisik di Freezer:** **${physicalStock}**\n- **Selisih:** **-${diff}**\n\nHal ini bisa disebabkan oleh barang rusak, mencair, atau penjualan yang belum sempat tercatat di kasir. Saya telah menyiapkan kartu penyesuaian stok opname untuk menyinkronkan stok sistem menjadi **${physicalStock}**.\n\nSilakan klik **Terapkan Perubahan** di bawah ini:`,
-          action: {
-            id: `act-${Date.now()}`,
-            action: 'adjust_stock',
-            description: `Sesuaikan stok opname ${matchedProduct.name} menjadi ${physicalStock} (-${diff} selisih fisik)`,
-            params: {
-              productId: matchedProduct.id,
-              delta: delta,
-              reason: 'Penyesuaian stok opname fisik di freezer',
-            },
-            status: 'pending',
-          },
-        }
-      } else if (delta > 0) {
-        return {
-          text: `Baik, fisik di freezer ternyata lebih banyak dari catatan sistem untuk **${matchedProduct.name}**:\n\n- **Catatan Sistem:** ${systemStock}\n- **Fisik di Freezer:** **${physicalStock}**\n- **Selisih:** **+${delta}**\n\nSaya telah menyiapkan kartu penyesuaian stok opname untuk menyinkronkan stok sistem menjadi **${physicalStock}**.\n\nSilakan periksa dan klik **Terapkan Perubahan** di bawah ini:`,
-          action: {
-            id: `act-${Date.now()}`,
-            action: 'adjust_stock',
-            description: `Sesuaikan stok opname ${matchedProduct.name} menjadi ${physicalStock} (+${delta} selisih fisik)`,
-            params: {
-              productId: matchedProduct.id,
-              delta: delta,
-              reason: 'Penyesuaian stok opname fisik di freezer',
-            },
-            status: 'pending',
-          },
-        }
-      } else {
-        return {
-          text: `Jumlah fisik di freezer (**${physicalStock}**) sudah sama persis dengan catatan sistem saat ini (**${systemStock}**). Data stok sudah sinkron.`,
-        }
-      }
-    }
-
-    // 3. Intent Pencatatan Penjualan / Barang Laku / Lupa Diinput ke Kasir
-    // Contoh: "seseorang membeli matcha cup tapi saya lupa memasukan datanya ke sini, bisakah kamu melakukannya untuk k"
-    // Contoh: "catat penjualan matcha cup 2 tunai", "ada yang beli cokelat stick 3"
-    if ((isExplicitSale || isUnrecordedSale) && matchedProduct) {
-      if (extractedQty !== null && (extractedQty <= 0 || extractedQty > 10000)) {
-        return {
-          text: `Jumlah penjualan **${matchedProduct.name}** harus berupa angka bulat antara **1** dan **10.000** unit. Kartu perubahan tidak dibuat.`,
-        }
-      }
-      const qty = extractedQty && extractedQty > 0 ? extractedQty : 1
-      if (qty > matchedProduct.stock) {
-        return {
-          text: `Jumlah penjualan **${matchedProduct.name}** sebanyak **${qty}** melebihi stok tercatat (**${matchedProduct.stock}**). Kartu perubahan tidak dibuat.`,
-        }
-      }
-      const isQris = q.includes('qris')
-      const paymentMethod: 'Tunai' | 'QRIS' = isQris ? 'QRIS' : 'Tunai'
-      const totalPrice = matchedProduct.price * qty
-
-      return {
-        text: `Baik, saya langsung siapkan pencatatan transaksi penjualan untuk Anda:\n\n- **Produk:** ${matchedProduct.name} (${qty})\n- **Total Pendapatan:** **${formatRupiah(totalPrice)}**\n- **Metode Pembayaran:** ${paymentMethod}\n\nSetelah Anda menekan **Terapkan Transaksi**, sistem akan otomatis memotong stok fisik (-${qty}) dan memasukkan uang penjualan ke buku kas laporan keuangan hari ini.`,
-        action: {
-          id: `act-${Date.now()}`,
-          action: 'record_sale',
-          description: `Catat transaksi penjualan: ${matchedProduct.name} (${qty}) senilai ${formatRupiah(totalPrice)} via ${paymentMethod}`,
-          params: {
-            items: [{ productId: matchedProduct.id, quantity: qty, price: matchedProduct.price }],
-            payment: paymentMethod,
-          },
-          status: 'pending',
-        },
-      }
-    }
-
-    // Tangani barang rusak / mencair / hilang / koreksi stok keluar non-penjualan
-    if (isDamagedOrLost && matchedProduct) {
-      if (extractedQty !== null && (extractedQty <= 0 || extractedQty > 100000)) {
-        return {
-          text: `Jumlah pengurangan stok untuk **${matchedProduct.name}** harus berupa angka bulat antara **1** dan **100.000** unit. Kartu perubahan tidak dibuat.`,
-        }
-      }
-      const qty = extractedQty && extractedQty > 0 ? extractedQty : 1
-      if (qty > matchedProduct.stock) {
-        return {
-          text: `Pengurangan stok **${matchedProduct.name}** sebanyak **${qty}** melebihi stok tercatat (**${matchedProduct.stock}**). Stok akhir tidak boleh negatif, sehingga kartu perubahan tidak dibuat.`,
-        }
-      }
-      const nextStock = matchedProduct.stock - qty
-      return {
-        text: `Saya mengerti. Untuk produk **${matchedProduct.name}** yang rusak/mencair sebanyak **${qty}**, saya sudah siapkan kartu penyesuaian untuk mengeluarkan item tersebut dari stok fisik (dari ${matchedProduct.stock} menjadi ${nextStock}).\n\nSilakan periksa dan klik **Terapkan Perubahan** di bawah:`,
-        action: {
-          id: `act-${Date.now()}`,
-          action: 'adjust_stock',
-          description: `Koreksi stok ${matchedProduct.name} (-${qty}) karena rusak/mencair`,
-          params: {
-            productId: matchedProduct.id,
-            delta: -qty,
-            reason: 'Koreksi stok barang rusak/hilang',
-          },
-          status: 'pending',
-        },
-      }
-    }
-
-    // 4. Intent Catat Beban Operasional Toko
-    // Contoh: "catat beban beli kertas 50000", "pengeluaran listrik 100000", "beban operasional beli sabun 15000"
-    const isExpense = hasWord(q, ['beban', 'biaya', 'pengeluaran', 'ongkos']) || q.includes('bayar listrik') || q.includes('beli kertas') || q.includes('beli tinta') || q.includes('beli sabun') || q.includes('beli kantong')
-    if (isExpense && extractedAmount !== null) {
-      const amount = extractedAmount
-      if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_AI_AMOUNT) {
-        return {
-          text: `Nominal beban harus berupa angka bulat antara **Rp 1** dan **${formatRupiah(MAX_AI_AMOUNT)}**. Kartu perubahan tidak dibuat.`,
-        }
-      }
-      const isBahan = hasWord(q, ['bahan', 'kertas', 'tinta', 'plastik'])
-      const cleanDesc = q
-        .replace(/catat|beban|biaya|pengeluaran|sebesar|rp|\d+/gi, '')
-        .trim() || (isBahan ? 'Pembelian Bahan/Perlengkapan' : 'Beban Operasional Toko')
-      const formattedDesc = cleanDesc.charAt(0).toUpperCase() + cleanDesc.slice(1)
-
-      return {
-        text: `Saya telah menyiapkan pencatatan beban pengeluaran toko untuk Anda:\n\n- **Keterangan:** ${formattedDesc}\n- **Jumlah Nominal:** **${formatRupiah(amount)}**\n\nSetelah Anda klik **Terapkan Perubahan**, pengeluaran ini langsung dibukukan ke Laporan Keuangan Laba Rugi dan kas toko.`,
-        action: {
-          id: `act-${Date.now()}`,
-          action: 'record_expense',
-          description: `Catat beban ${formattedDesc} senilai ${formatRupiah(amount)}`,
-          params: {
-            description: formattedDesc,
-            amount,
-          },
-          status: 'pending',
-        },
-      }
-    }
-
-
-    // 6.5 Intent Ubah Hotkey Pembayaran Kasir POS (Tunai & QRIS)
-    // Contoh: "ubah hotkey tunai jadi T dan qris jadi Q", "ganti hotkey 1 dan 2", "set shortcut tunai F1 qris F2"
-    if (q.includes('hotkey') || q.includes('shortcut') || (q.includes('tombol') && (q.includes('tunai') || q.includes('qris')))) {
-      let tunaiKey = '1'
-      let qrisKey = '2'
-
-      const tunaiMatch = q.match(/tunai\s*(?:menjadi|jadi|=|:)?\s*([a-zA-Z0-9]+|f\d+)/i) ||
-                         q.match(/([a-zA-Z0-9]+|f\d+)\s*(?:untuk|buat)?\s*tunai/i)
-      const qrisMatch = q.match(/qris\s*(?:menjadi|jadi|=|:)?\s*([a-zA-Z0-9]+|f\d+)/i) ||
-                        q.match(/([a-zA-Z0-9]+|f\d+)\s*(?:untuk|buat)?\s*qris/i)
-
-      if (tunaiMatch) tunaiKey = tunaiMatch[1].toUpperCase()
-      if (qrisMatch) qrisKey = qrisMatch[1].toUpperCase()
-
-      const pairMatch = q.match(/(?:tombol|hotkey|shortcut)\s*([a-zA-Z0-9]+)\s*(?:dan|,|&)\s*([a-zA-Z0-9]+)/i)
-      if (!tunaiMatch && !qrisMatch && pairMatch) {
-        tunaiKey = pairMatch[1].toUpperCase()
-        qrisKey = pairMatch[2].toUpperCase()
-      }
-
-      if (!AI_HOTKEY_PATTERN.test(tunaiKey) || !AI_HOTKEY_PATTERN.test(qrisKey) || tunaiKey === qrisKey) {
-        return {
-          text: 'Hotkey pembayaran harus berupa satu karakter alfanumerik atau tombol **F1–F12**, dan tombol **Tunai** serta **QRIS** tidak boleh sama. Kartu perubahan tidak dibuat.',
-        }
-      }
-
-      return {
-        text: `Saya telah menyiapkan pembaruan tombol pintasan (*hotkey*) metode pembayaran kasir POS:\n\n- **Tunai:** Tombol **[${tunaiKey}]**\n- **QRIS:** Tombol **[${qrisKey}]**\n\nSetelah Anda klik **Terapkan Perubahan**, tombol pada kasir POS beserta lencana pintasannya akan langsung aktif.`,
-        action: {
-          id: `act-${Date.now()}`,
-          action: 'update_payment_hotkeys',
-          description: `Ubah hotkey pembayaran: Tunai [${tunaiKey}], QRIS [${qrisKey}]`,
-          params: {
-            tunai: tunaiKey,
-            qris: qrisKey,
-          },
-          status: 'pending',
-        },
-      }
-    }
-
-    // 7. Intent Ubah Harga Jual Produk
-    // Contoh: "ubah harga matcha cup jadi 9000", "ganti harga vanilla cone 7000"
-    if (isPriceChange && matchedProduct && extractedAmount !== null) {
-      const newPrice = extractedAmount
-      if (!Number.isInteger(newPrice) || newPrice < 0 || newPrice > MAX_AI_AMOUNT) {
-        return {
-          text: `Harga jual untuk **${matchedProduct.name}** harus berupa angka bulat antara **Rp 0** dan **${formatRupiah(MAX_AI_AMOUNT)}**. Kartu perubahan tidak dibuat.`,
-        }
-      }
-      return {
-        text: `Saya telah menyiapkan kartu konfirmasi perubahan harga jual produk **${matchedProduct.name}** dari ${formatRupiah(matchedProduct.price)} menjadi **${formatRupiah(newPrice)}**.\n\nSilakan klik **Terapkan Perubahan** di bawah ini:`,
-        action: {
-          id: `act-${Date.now()}`,
-          action: 'update_price',
-          description: `Ubah harga jual ${matchedProduct.name} dari ${formatRupiah(matchedProduct.price)} menjadi ${formatRupiah(newPrice)}`,
-          params: {
-            productId: matchedProduct.id,
-            newPrice,
-          },
-          status: 'pending',
-        },
-      }
-    }
-
-    // 8. Cek Stok Produk Spesifik (Jawaban Ramah & Tidak Teknikal)
-    // Contoh: "berapa stok matcha cup sekarang?", "sisa matcha cup?", "ada matcha cup?"
-    if (matchedProduct) {
-      const wantsTechnical = ['barcode', 'modal', 'hpp', 'detail', 'lengkap', 'spesifikasi', 'kode'].some((k) => q.includes(k))
-
-      if (wantsTechnical) {
-        return {
-          text: `Data detail produk **${matchedProduct.name}**:\n- **Barcode:** \`${matchedProduct.barcode}\`\n- **Stok Fisik:** ${matchedProduct.stock}\n- **Harga Jual:** ${formatRupiah(matchedProduct.price)}\n- **Status:** ${matchedProduct.active ? 'Aktif' : 'Nonaktif'}`,
-        }
-      }
-
-      return {
-        text: `Sisa stok **${matchedProduct.name}** saat ini ada **${matchedProduct.stock}** di toko dengan harga jual **${formatRupiah(matchedProduct.price)}**.`,
-      }
-    }
-
-    // 9. Cek Stok Paling Sedikit / Habis
-    if (q.includes('menipis') || q.includes('sedikit') || q.includes('rendah') || q.includes('habis') || q.includes('mau habis')) {
-      const lowestStock = [...products].sort((a, b) => a.stock - b.stock).slice(0, 5)
-      if (lowestStock.length === 0) {
-        return {
-          text: 'Belum ada produk yang terdaftar di katalog.',
-        }
-      }
-      const list = lowestStock
-        .map((p) => `- **${p.name}:** tersisa **${p.stock}**`)
-        .join('\n')
-      return {
-        text: `Daftar produk dengan stok paling sedikit saat ini:\n\n${list}`,
-      }
-    }
-
-    // 10. Cek Penjualan / Omzet / Laba Hari Ini (sinkron dengan tanggal lokal & rumus HPP Laba Rugi)
-    if (q.includes('penjualan') || q.includes('omzet') || q.includes('pendapatan') || q.includes('laba') || q.includes('rugi') || q.includes('untung') || q.includes('keuangan')) {
-      const todayKey = localDateKey()
-      const ratio = costRatio(profile)
-      const calcSummary = (saleRows: Sale[], expRows: Expense[]) => {
-        const rev = saleRows.reduce((sum, s) => sum + s.total, 0)
-        const cogs = saleRows.reduce(
-          (sum, s) => sum + s.items.reduce((itemSum, it) => itemSum + estimateCost(it.price, ratio) * it.quantity, 0),
-          0
-        )
-        const exp = expRows.reduce((sum, e) => sum + e.amount, 0)
-        return { rev, cogs, grossProfit: rev - cogs, exp, netProfit: rev - cogs - exp }
-      }
-      const wantsAllTime = (q.includes('keseluruhan') || q.includes('semua') || q.includes('total') || q.includes('akumulasi')) && !q.includes('hari ini')
-      const targetSales = wantsAllTime ? sales : sales.filter((s) => s.date === todayKey)
-      const targetExpenses = wantsAllTime ? expenses : expenses.filter((e) => e.date === todayKey)
-      const stats = calcSummary(targetSales, targetExpenses)
-      const scopeLabel = wantsAllTime ? 'seluruh periode tercatat' : `hari ini (${todayKey})`
-
-      return {
-        text: `Ringkasan penjualan dan keuntungan ${scopeLabel}:\n\n- **Penjualan Es Krim:** ${formatRupiah(stats.rev)} (${targetSales.length} nota transaksi)\n- **Beban Pokok (HPP Es Krim estimasi ${profile.costRatioPercent}%):** ${formatRupiah(stats.cogs)}\n- **Laba Kotor (estimasi):** ${formatRupiah(stats.grossProfit)}\n- **Beban Operasional Toko:** ${formatRupiah(stats.exp)}\n- **Laba Bersih (estimasi):** **${formatRupiah(stats.netProfit)}**\n\nAngka dihitung dengan rumus yang sama seperti tab **Laba Rugi** (Omzet - HPP Estimasi - Beban Operasional).`,
-      }
-    }
-
-    // 11. Panduan Penggunaan Fitur Web
-    if (q.includes('cara') || q.includes('panduan') || q.includes('bagaimana') || q.includes('tutorial') || q.includes('ajarin')) {
-      if (q.includes('kasir') || q.includes('pos') || q.includes('jual') || q.includes('bayar') || q.includes('transaksi')) {
-        return {
-          text: 'Cara Melayani Pembeli di Kasir POS:\n1. Klik kartu produk es krim yang dipilih pembeli (atau scan barcodenya jika ada scanner).\n2. Sesuaikan jumlah pesanan di panel keranjang belanja sebelah kanan.\n3. Pilih metode pembayaran: **Tunai** atau **QRIS**.\n4. Klik tombol hijau **Bayar** (atau tekan **Enter**) untuk menyelesaikan transaksi dan mencetak struk.',
-        }
-      }
-      if (q.includes('stok') || q.includes('produk') || q.includes('barang')) {
-        return {
-          text: 'Cara Menambah atau Mengubah Stok:\n1. Buka tab **Katalog & Stok**.\n2. Untuk barang baru: klik **Tambah Produk** dan isi barcode, nama, serta harga.\n3. Untuk penyesuaian barang datang: klik tombol pensil/panah pada baris produk untuk menambah jumlah stok fisik.\n4. Anda juga bisa langsung meminta saya di sini, contoh: *"Tambah stok Matcha Cup 10"*.',
-        }
-      }
-      if (q.includes('laporan') || q.includes('neraca') || q.includes('beban') || q.includes('keuangan')) {
-        return {
-          text: 'Cara Menggunakan Pembukuan & Laporan Keuangan:\n1. Buka menu **Laporan Keuangan** di bilah sisi.\n2. Sub-halaman **Laba Rugi** otomatis menghitung omzet penjualan dikurangi HPP dan beban toko.\n3. Sub-halaman **Posisi Keuangan (Neraca)** memantau kas di tangan dan persediaan barang.\n4. Jika ada belanja operasional toko (seperti beli kertas atau tinta), klik tombol **Catat Beban**.',
-        }
-      }
-      return {
-        text: 'Panduan Sistem Globaliti Creative Center:\n- **Kasir POS:** Pindai barcode dan proses pembayaran belanja es krim.\n- **Katalog & Stok:** Pendaftaran produk baru dan penyesuaian stok fisik.\n- **Laporan Keuangan:** Neraca dan Laba Rugi otomatis.\n- **Asisten AI:** Bantuan tanya jawab stok dan usulan perubahan data aman.\n\nSilakan tanyakan fitur yang ingin Anda ketahui!',
-      }
-    }
-
-    // 12. Bantuan Umum yang Ramah & Tidak Kaku
+    const convChars = convMsgs.reduce((sum, msg) => {
+      const contentLen = typeof msg.content === 'string' ? msg.content.length : 0
+      const toolCallsLen = Array.isArray(msg.tool_calls)
+        ? msg.tool_calls.reduce((s, tc) => s + String(tc?.function?.arguments || '').length, 0)
+        : 0
+      return sum + contentLen + toolCallsLen
+    }, 0) + probeText.length
+    const useTools = !probeText || !isSimpleGreeting(probeText)
     return {
-      text: `Halo! Saya Asisten Toko Globaliti. Saya siap membantu Anda mengelola kasir dan stok.\n\nBeberapa hal yang bisa Anda sampaikan:\n- *"Berapa sisa stok Matcha Cup?"*\n- *"Aku baru aja restok dan sekarang nambah 50"*\n- *"Ada yang beli 2 Vanilla Cone tapi lupa diinput"*\n- *"Ada kiriman es krim Cokelat Stick 15"*\n- *"Produk apa saja yang stoknya menipis?"*\n- *"Berapa pendapatan kasir hari ini?"*`,
+      instructionsChars: promptStr.length + (useTools ? toolsJsonChars : 0),
+      conversationChars: convChars,
+      budgetChars: CONTEXT_BUDGET_CHARS,
     }
-  }
+  }, [quotaOpen, lastContextEstimate, groqEnabled, input, messages, products, sales, expenses, profile, paymentHotkeys, toolsJsonChars])
 
-  // Urutan rantai model aktif Groq (diverifikasi lewat /v1/models dan uji parallel tool calling):
-  // qwen/qwen3.8-27b di depan karena mendukung multiple parallel tool calls dalam satu giliran;
-  // gpt-oss-120b/20b hanya memancarkan 1 tool call per giliran sehingga menjadi fallback.
-  const GROQ_FALLBACK_CHAIN = [
-    'qwen/qwen3.8-27b',
-    'openai/gpt-oss-120b',
-    'openai/gpt-oss-20b',
-  ]
-
-  // Definisi tool OpenAI-compatible untuk Groq: nama & kunci parameter snake_case, batas eksplisit, dan batas antar-tool.
-  // `strict: true` sengaja dihilangkan agar kompatibel lintas model; seluruh batas divalidasi ulang di klien.
-  const GROQ_TOOLS = [
-    {
-      type: 'function',
-      function: {
-        name: 'record_sale',
-        description:
-          'Proposes a confirmation card to log a completed customer sale and deduct sold stock. Nothing is saved until the cashier approves. Do NOT use for quantities exceeding current stock, restocks, damaged/lost goods, or physical opname (use adjust_stock), operating expenses (use record_expense), cancelling/returning receipts, or adding new products.',
-        parameters: {
-          type: 'object',
-          properties: {
-            items: {
-              type: 'array',
-              minItems: 1,
-              description: 'Non-empty list of sold products from <store_data>.',
-              items: {
-                type: 'object',
-                properties: {
-                  product_id: {
-                    type: 'string',
-                    description: 'Exact catalog product id from <store_data>, e.g. p1.',
-                  },
-                  quantity: {
-                    type: 'integer',
-                    minimum: 1,
-                    maximum: 10000,
-                    description: 'Integer unit count sold (1 to 10000, <= current stock).',
-                  },
-                },
-                required: ['product_id', 'quantity'],
-                additionalProperties: false,
-              },
-            },
-            payment: {
-              type: 'string',
-              enum: ['Tunai', 'QRIS'],
-              description: 'Payment method: Tunai (cash) or QRIS (digital QR).',
-            },
-          },
-          required: ['items', 'payment'],
-          additionalProperties: false,
-        },
-      },
-    },
-    {
-      type: 'function',
-      function: {
-        name: 'adjust_stock',
-        description:
-          'Proposes a confirmation card to adjust one product stock up or down for restocks, damaged/melted goods, losses, or physical opname differences. Nothing is saved until the cashier approves. Do NOT use for customer sales (use record_sale), cash operating expenses (use record_expense), selling price edits (use update_price), cancelling/returning receipts, or adding new products.',
-        parameters: {
-          type: 'object',
-          properties: {
-            product_id: {
-              type: 'string',
-              description: 'Exact catalog product id from <store_data>, e.g. p1.',
-            },
-            delta: {
-              type: 'integer',
-              minimum: -100000,
-              maximum: 100000,
-              description: 'Non-zero integer stock delta: positive for restock, negative for damage/loss/shortage. Resulting stock must not drop below 0.',
-            },
-            reason: {
-              type: 'string',
-              description: 'Non-empty short Indonesian reason (max 120 chars).',
-            },
-          },
-          required: ['product_id', 'delta', 'reason'],
-          additionalProperties: false,
-        },
-      },
-    },
-    {
-      type: 'function',
-      function: {
-        name: 'record_expense',
-        description:
-          'Proposes a confirmation card to log a store operating expense (paper, ink, electricity, supplies). Nothing is saved until the cashier approves. Do NOT use for customer sales (use record_sale), ice cream stock changes (use adjust_stock), or deleting existing expenses.',
-        parameters: {
-          type: 'object',
-          properties: {
-            description: {
-              type: 'string',
-              description: 'Non-empty short Indonesian expense label (1 to 120 chars).',
-            },
-            amount: {
-              type: 'integer',
-              exclusiveMinimum: 0,
-              maximum: MAX_AI_AMOUNT,
-              description: 'Integer Rupiah amount (1 to 1000000000, no Rp prefix or separators).',
-            },
-          },
-          required: ['description', 'amount'],
-          additionalProperties: false,
-        },
-      },
-    },
-    {
-      type: 'function',
-      function: {
-        name: 'update_price',
-        description:
-          'Proposes a confirmation card to change an existing product selling price. Nothing is saved until the cashier approves. Do NOT use for stock adjustments (use adjust_stock), customer sales (use record_sale), or adding new products.',
-        parameters: {
-          type: 'object',
-          properties: {
-            product_id: {
-              type: 'string',
-              description: 'Exact catalog product id from <store_data>, e.g. p1.',
-            },
-            new_price: {
-              type: 'integer',
-              minimum: 0,
-              maximum: MAX_AI_AMOUNT,
-              description: 'Integer Rupiah selling price (0 to 1000000000, no Rp prefix or separators).',
-            },
-          },
-          required: ['product_id', 'new_price'],
-          additionalProperties: false,
-        },
-      },
-    },
-    {
-      type: 'function',
-      function: {
-        name: 'update_payment_hotkeys',
-        description:
-          'Proposes a confirmation card to change POS shortcuts for Tunai and QRIS. Both keys must be valid and distinct. Nothing is saved until the cashier approves. Do NOT use to record a sale or payment (use record_sale).',
-        parameters: {
-          type: 'object',
-          properties: {
-            tunai: {
-              type: 'string',
-              pattern: '^(F([1-9]|1[0-2])|[A-Za-z0-9])$',
-              description: 'One alphanumeric key or F1-F12 for Tunai, distinct from qris.',
-            },
-            qris: {
-              type: 'string',
-              pattern: '^(F([1-9]|1[0-2])|[A-Za-z0-9])$',
-              description: 'One alphanumeric key or F1-F12 for QRIS, distinct from tunai.',
-            },
-          },
-          required: ['tunai', 'qris'],
-          additionalProperties: false,
-        },
-      },
-    },
-  ]
-
-  // Hanya dipakai saat model fallback tidak mendukung native tool calling.
-  const TEXT_ACTION_FALLBACK_GUIDE = `
-### Fallback Text Action Format
-Use a fenced \`\`\`action JSON block ONLY when requesting a change; omit it for plain Q&A.
-- record_sale: {"type":"record_sale","items":[{"product_id":"p1","quantity":2}],"payment":"Tunai"}
-- adjust_stock: {"type":"adjust_stock","product_id":"p2","delta":4,"reason":"Stok masuk"}
-- record_expense: {"type":"record_expense","description":"Beli kertas HVS","amount":50000}
-- update_price: {"type":"update_price","product_id":"p1","new_price":9000}
-- update_payment_hotkeys: {"type":"update_payment_hotkeys","tunai":"1","qris":"2"}`
+  const executeReadQuery = (args: Record<string, unknown>) =>
+    executeReadQueryStrict(
+      args,
+      { products, sales, expenses, profile, paymentHotkeys, deletedProductIds, groqEnabled },
+      {
+        fetchKeyStatus: () => fetchGroqKeyStatus(),
+        fetchBackups: () => fetchBackupList(),
+        fetchNetwork: () => fetchNetworkStatus(),
+      }
+    )
 
   const callGroqChat = async (
     userText: string,
     history: AiMessage[],
     onStreamChunk?: (chunk: string) => void
-  ): Promise<{ text: string; action?: AiAction; actions?: AiAction[] }> => {
-    // Kunci Groq tidak pernah menyentuh browser. Browser hanya memanggil
-    // proxy lokal yang menambahkan kunci dari file mesin ini.
-    // Saat kunci API Groq belum diatur, Asisten AI tidak boleh berjalan sama sekali.
+  ): Promise<{ ok: true; text: string; action?: AiAction; actions?: AiAction[] } | { ok: false; error: string }> => {
     if (!groqEnabled) {
-      return { text: 'Kunci API Groq belum diatur. Atur di Pengaturan untuk mengaktifkan Asisten AI.' }
+      return { ok: false, error: 'Kunci API Groq belum diatur. Atur di Pengaturan untuk mengaktifkan Asisten AI.' }
     }
 
-    // Siapkan ringkasan operasional aktual dengan rumus yang sama seperti Laporan Laba Rugi
-    const todayKey = localDateKey()
-    const ratio = costRatio(profile)
-    const summarizeFinance = (saleRows: Sale[], expRows: Expense[]) => {
-      const revenue = saleRows.reduce((s, x) => s + x.total, 0)
-      const cogs = saleRows.reduce(
-        (s, x) => s + x.items.reduce((itemSum, it) => itemSum + estimateCost(it.price, ratio) * it.quantity, 0),
-        0
-      )
-      const expenseTotal = expRows.reduce((s, x) => s + x.amount, 0)
-      const grossProfit = revenue - cogs
-      const netProfit = grossProfit - expenseTotal
-      return { revenue, cogs, grossProfit, expenseTotal, netProfit }
-    }
-    const todaySales = sales.filter((s) => s.date === todayKey)
-    const todayExpenses = expenses.filter((e) => e.date === todayKey)
-    const todayStats = summarizeFinance(todaySales, todayExpenses)
-    const allStats = summarizeFinance(sales, expenses)
-    const numericSaleId = (id: string) => Number(String(id).replace(/\D/g, '')) || 0
-    const sortedSales = [...sales].sort((a, b) => numericSaleId(b.id) - numericSaleId(a.id) || b.id.localeCompare(a.id))
-    const lastSale = sortedSales[0]
-    const sortedExpenses = [...expenses]
-    const lastExpense = sortedExpenses[0]
-
-    const summarizeTopSelling = (rows: Sale[]) => {
-      const counts: Record<string, number> = {}
-      rows.forEach((s) => {
-        s.items.forEach((it) => {
-          counts[it.productId] = (counts[it.productId] || 0) + it.quantity
-        })
-      })
-      return Object.entries(counts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([pid, qty]) => {
-          const p = products.find((prod) => prod.id === pid)
-          return `${p ? p.name : pid} (${qty})`
-        })
-        .join(', ')
-    }
-    const topSellingSummary = summarizeTopSelling(todaySales)
-    const topSellingAllSummary = summarizeTopSelling(sales)
-
-    // Sertakan panduan fitur hanya saat pertanyaan relevan agar hemat token & terhindar dari limit TPM Groq
-    const needsManual = /(?:cara|panduan|bagaimana|tutorial|ajarin|fitur|menu|cetak|pdf|neraca|groq|pengaturan|tailscale|hotkey|barcode|opname|retur|batalkan|hapus|tambah produk)/i.test(userText)
-    const needsBarcodes = /(?:barcode|kode|scan|ean)/i.test(userText)
-
-    const shownSales = sortedSales.slice(0, 10)
-    const recentSalesDetail = shownSales.map((s) => {
-      const itemsStr = s.items.map((it) => {
-        const p = products.find((prod) => prod.id === it.productId)
-        return `${p ? p.name : it.productId} x${it.quantity} @${it.price}`
-      }).join(', ')
-      return `  - [${s.id}] ${s.date || 'tanpa-tgl'} ${s.time} | ${itemsStr} | Total ${s.total} (${s.payment})`
-    }).join('\n')
-
-    const shownExpenses = sortedExpenses.slice(0, 6)
-    const recentExpenseDetail = shownExpenses.map((e) => {
-      return `  - [${e.id}] ${e.date} | ${e.label || (e as any).description} | ${e.amount}`
-    }).join('\n')
-
-    const catalogLines = products.map((p) => {
-      const bc = needsBarcodes ? ` | bc=${p.barcode}` : ''
-      return `  - ${p.id} | ${p.name}${bc} | stok=${p.stock} | harga=${p.price} | aktif=${p.active ? 'ya' : 'tidak'}`
-    }).join('\n')
-
-    const manualSection = needsManual
-      ? `\n### Feature Guide\n<manual_reference>\n${SYSTEM_MANUAL_MD.trim()}\n</manual_reference>\n`
-      : ''
-
-    const systemPrompt = `### Tool Approval
-Tool calls create pending confirmation cards requiring cashier approval before anything is saved.
-
-### Store Data Snapshot
-<store_data>
-- Unit Usaha: ${profile.unitName} (${profile.schoolName})
-- Tanggal Lokal Hari Ini: ${todayKey} | Rasio HPP: ${profile.costRatioPercent}%
-- Ringkasan Hari Ini (HANYA tanggal ${todayKey}):
-  - Omzet Penjualan Hari Ini: ${formatRupiah(todayStats.revenue)} (${todaySales.length} nota) | HPP: ${formatRupiah(todayStats.cogs)} | Laba Kotor: ${formatRupiah(todayStats.grossProfit)} | Beban: ${formatRupiah(todayStats.expenseTotal)} (${todayExpenses.length}) | Laba Bersih: ${formatRupiah(todayStats.netProfit)}
-  - Produk Terlaris Hari Ini: ${topSellingSummary || 'Belum ada penjualan hari ini'}
-- Ringkasan Akumulasi Seluruh Periode (BUKAN hanya hari ini, sama dengan tab Laba Rugi):
-  - Total Penjualan: ${formatRupiah(allStats.revenue)} (${sales.length} nota) | HPP: ${formatRupiah(allStats.cogs)} | Laba Kotor: ${formatRupiah(allStats.grossProfit)} | Beban: ${formatRupiah(allStats.expenseTotal)} (${expenses.length}) | Laba Bersih: ${formatRupiah(allStats.netProfit)}
-  - Produk Terlaris Seluruh Periode: ${topSellingAllSummary || 'Belum ada penjualan'}
-- Nota Terbaru (menampilkan ${shownSales.length} dari ${sales.length} nota):
-${recentSalesDetail || '  (Belum ada transaksi)'}
-- Beban Terbaru (menampilkan ${shownExpenses.length} dari ${expenses.length} catatan):
-${recentExpenseDetail || '  (Belum ada beban)'}
-- Transaksi Terakhir: ${lastSale ? `${lastSale.id} (${lastSale.date || 'tanpa-tgl'} ${lastSale.time}, ${formatRupiah(lastSale.total)}, ${lastSale.payment})` : 'Belum ada'}
-- Beban Terakhir: ${lastExpense ? `${lastExpense.id} (${lastExpense.date}) ${lastExpense.label || (lastExpense as any).description}: ${formatRupiah(lastExpense.amount)}` : 'Belum ada'}
-- Katalog Produk (id | nama | stok | harga | aktif):
-${catalogLines}
-- Hotkey: Tunai=${paymentHotkeys?.tunai || '1'}, QRIS=${paymentHotkeys?.qris || '2'}
-</store_data>
-${manualSection}
-### Response Rules
-- Reply in polite, concise Indonesian grounded strictly in <store_data>${needsManual ? ' and <manual_reference>' : ''}.
-- Format every reply in supported GitHub-Flavored Markdown: \`**bold**\`, \`*italic*\`, inline code, headings (\`#\` to \`####\`), bullet/numbered lists, GFM tables (with a \`| --- |\` separator row for 3+ structured rows), blockquotes (\`>\`), and \`---\`. Do NOT output raw HTML tags (such as \`<br>\` or \`<table>\`) or fenced code blocks (\`\\\`\\\`\\\`\`) for prose or data.
-- Do NOT use the em-dash character (U+2014); use "-", commas, or periods instead.
-- Do NOT mix periods: for "hari ini", use ONLY Ringkasan Hari Ini (${todayKey}); for "keseluruhan"/"semua", use Ringkasan Akumulasi Seluruh Periode.
-- Do NOT compute profit as omzet minus beban alone; quote the precomputed HPP and Laba Bersih from <store_data>.
-- Do NOT claim older notes/expenses beyond the truncated list do not exist; note the displayed count if asked about missing history.
-- Do NOT say a write is already saved; every tool call creates a pending confirmation card awaiting cashier approval.
-- Do NOT call tools for: read-only Q&A, greetings, ambiguous requests missing product/quantity, invalid values (over-stock sale/damage, duplicate hotkeys), adding a new product (guide to Katalog & Stok -> Tambah Produk), cancelling/returning a receipt (guide to Kasir POS -> Nota -> Batalkan), deleting an expense (guide to Laporan Keuangan -> Beban Operasional -> Hapus), or toggling product active status (guide to Katalog & Stok).
-- For valid requested changes, call every matching tool directly in the same turn (including multiple tools for compound requests) using exact product_id values from <store_data>.
-
-### Final Check
-Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dashes (U+2014), keep "Hari Ini" separate from "Akumulasi Seluruh Periode", include HPP in profit/loss, emit ALL matching tools for compound requests, and treat every tool call as pending approval.`
-
-    // Anggaran jendela konteks percakapan: batasi jumlah giliran dan total karakter agar hemat TPM Groq.
-    // Penting: pesan asisten yang memiliki tindakan diputar ulang sebagai assistant(tool_calls) + tool
-    // agar model tidak meniru teks polos "telah menyiapkan kartu..." tanpa benar-benar memanggil tool.
-    const toOpenAiToolCall = (act: AiAction, idx: number): { id: string; type: 'function'; function: { name: string; arguments: string } } | null => {
-      const id = act.id || `hist-tc-${idx}`
-      if (act.action === 'record_sale' && Array.isArray(act.params?.items)) {
-        return {
-          id,
-          type: 'function',
-          function: {
-            name: 'record_sale',
-            arguments: JSON.stringify({
-              items: act.params.items.map((it: any) => ({
-                product_id: String(it.productId ?? it.product_id ?? ''),
-                quantity: Number(it.quantity),
-              })),
-              payment: act.params.payment === 'QRIS' ? 'QRIS' : 'Tunai',
-            }),
-          },
-        }
-      }
-      if (act.action === 'adjust_stock') {
-        return {
-          id,
-          type: 'function',
-          function: {
-            name: 'adjust_stock',
-            arguments: JSON.stringify({
-              product_id: String(act.params?.productId ?? act.params?.product_id ?? ''),
-              delta: Number(act.params?.delta),
-              reason: String(act.params?.reason ?? ''),
-            }),
-          },
-        }
-      }
-      if (act.action === 'record_expense') {
-        return {
-          id,
-          type: 'function',
-          function: {
-            name: 'record_expense',
-            arguments: JSON.stringify({
-              description: String(act.params?.description ?? ''),
-              amount: Number(act.params?.amount),
-            }),
-          },
-        }
-      }
-      if (act.action === 'update_price') {
-        return {
-          id,
-          type: 'function',
-          function: {
-            name: 'update_price',
-            arguments: JSON.stringify({
-              product_id: String(act.params?.productId ?? act.params?.product_id ?? ''),
-              new_price: Number(act.params?.newPrice ?? act.params?.new_price),
-            }),
-          },
-        }
-      }
-      if (act.action === 'update_payment_hotkeys') {
-        return {
-          id,
-          type: 'function',
-          function: {
-            name: 'update_payment_hotkeys',
-            arguments: JSON.stringify({
-              tunai: String(act.params?.tunai ?? ''),
-              qris: String(act.params?.qris ?? ''),
-            }),
-          },
-        }
-      }
-      return null
-    }
-
-    const priorHistory = history.slice(0, -1).slice(-MAX_HISTORY_MESSAGES)
-    const conversationMessages: Array<Record<string, unknown>> = []
-    let historyChars = 0
-    for (let i = priorHistory.length - 1; i >= 0; i -= 1) {
-      const m = priorHistory[i]
-      const msgActions = m.role === 'assistant'
-        ? (m.actions && m.actions.length > 0 ? m.actions : (m.action ? [m.action] : []))
-        : []
-      if (msgActions.length > 0) {
-        const mapped = msgActions
-          .map((act, idx) => ({ act, tc: toOpenAiToolCall(act, i * 10 + idx) }))
-          .filter((entry): entry is { act: AiAction; tc: { id: string; type: 'function'; function: { name: string; arguments: string } } } => entry.tc !== null)
-        if (mapped.length > 0) {
-          const turnMessages: Array<Record<string, unknown>> = [
-            { role: 'assistant', content: null, tool_calls: mapped.map((e) => e.tc) },
-            ...mapped.map(({ act, tc }) => ({
-              role: 'tool',
-              tool_call_id: tc.id,
-              content: JSON.stringify({ status: act.status }),
-            })),
-          ]
-          const turnChars = mapped.reduce((sum, { tc }) => sum + tc.function.arguments.length + 24, 0)
-          if (historyChars + turnChars > MAX_HISTORY_TOTAL_CHARS) break
-          historyChars += turnChars
-          conversationMessages.unshift(...turnMessages)
-          continue
-        }
-      }
-      const rawText = m.text.trim()
-      if (!rawText) continue
-      const content = rawText.length > MAX_HISTORY_ITEM_CHARS
-        ? `${rawText.slice(0, MAX_HISTORY_ITEM_CHARS - 3)}...`
-        : rawText
-      if (historyChars + content.length > MAX_HISTORY_TOTAL_CHARS) break
-      historyChars += content.length
-      conversationMessages.unshift({
-        role: m.role === 'user' ? 'user' : 'assistant',
-        content,
-      })
-    }
+    const { messages: conversationMessages, historyChars } = buildConversationHistory(history)
+    const systemPrompt = buildSystemPrompt({
+      userText,
+      products,
+      sales,
+      expenses,
+      profile,
+      paymentHotkeys,
+      manualMd: SYSTEM_MANUAL_MD,
+      historyChars,
+    })
+    const sentConvChars = conversationMessages.reduce((sum, msg) => {
+      const contentLen = typeof msg.content === 'string' ? msg.content.length : 0
+      const toolCallsLen = Array.isArray(msg.tool_calls)
+        ? msg.tool_calls.reduce((s, tc) => s + String(tc?.function?.arguments || '').length, 0)
+        : 0
+      return sum + contentLen + toolCallsLen
+    }, 0) + userText.length
+    setLastContextEstimate({
+      instructionsChars: systemPrompt.length + (!isSimpleGreeting(userText) ? toolsJsonChars : 0),
+      conversationChars: sentConvChars,
+      budgetChars: CONTEXT_BUDGET_CHARS,
+    })
 
     let lastError = ''
 
-    // Loop fallback chain secara berurutan dari yang paling pintar ke yang paling dasar
-    for (const modelName of GROQ_FALLBACK_CHAIN) {
+    const collectWriteAction = (
+      name: string,
+      rawArgs: string,
+      fallbackId: string,
+      accumulated: AiAction[],
+      seenKeys: Set<string>
+    ): { ok: true; added: number; duplicate?: boolean } | { ok: false; error: string } => {
+      let parsed: unknown
       try {
-        let requestPayload: any = {
-          model: modelName,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            ...conversationMessages,
-            { role: 'user', content: userText },
-          ],
-          tools: GROQ_TOOLS,
-          tool_choice: 'auto',
-          parallel_tool_calls: true,
-          stream: true,
-          max_tokens: MAX_AI_COMPLETION_TOKENS,
-          temperature: 0.15,
-        }
+        parsed = JSON.parse(rawArgs.trim() || '{}')
+      } catch {
+        return { ok: false, error: 'invalid_json' }
+      }
+      const res = parseValidatedActionStrict(name, parsed, fallbackId, { products, sales, expenses })
+      if (!res.actions || res.actions.length === 0) return { ok: false, error: res.error || 'invalid_action' }
+      let added = 0
+      for (const act of res.actions) {
+        const key = actionDedupeKey(act)
+        if (seenKeys.has(key)) continue
+        seenKeys.add(key)
+        accumulated.push(act)
+        added += 1
+      }
+      return { ok: true, added, ...(added === 0 ? { duplicate: true } : {}) }
+    }
 
-        let response = await fetch('/api/groq/chat', {
-          method: 'POST',
-          headers: apiHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify(requestPayload),
-        })
+    const stripCodeFences = (raw: string) => raw.replace(/```[\s\S]*?(?:```|$)/g, '').trim()
 
-        // Jika model tidak mendukung custom tool-calling, coba ulang tanpa tools parameter
-        // dan tambahkan panduan blok ```action hanya untuk panggilan fallback tersebut.
-        if (!response.ok) {
-          const errBody = await response.json().catch(() => null)
-          const isToolUnsupported =
-            errBody?.error?.message?.includes('tool calling') || errBody?.error?.param === 'tool calling'
+    const readStreamOrJson = async (
+      response: Response,
+      round: number
+    ): Promise<{ answer: string; toolCalls: Array<{ id: string; name: string; arguments: string }> }> => {
+      let answer = ''
+      const byIndex: Record<number, { id: string; name: string; arguments: string }> = {}
+      if (response.body) {
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+        let isSSE: boolean | null = null
 
-          if (isToolUnsupported) {
-            delete requestPayload.tools
-            delete requestPayload.tool_choice
-            requestPayload.messages = [
-              { role: 'system', content: `${systemPrompt}\n${TEXT_ACTION_FALLBACK_GUIDE}` },
-              ...conversationMessages,
-              { role: 'user', content: userText },
-            ]
-            response = await fetch('/api/groq/chat', {
-              method: 'POST',
-              headers: apiHeaders({ 'Content-Type': 'application/json' }),
-              body: JSON.stringify(requestPayload),
-            })
-            if (!response.ok) {
-              const retryErrBody = await response.json().catch(() => null)
-              const msg = retryErrBody?.error?.message || `HTTP ${response.status}`
-              lastError = `${modelName}: ${msg}`
-              continue
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+
+          if (isSSE === null) {
+            const trimmed = buffer.trimStart()
+            if (trimmed.startsWith('data:') || trimmed.startsWith(':')) isSSE = true
+            else if (trimmed.startsWith('{')) isSSE = false
+          }
+
+          if (isSSE) {
+            const lines = buffer.split('\n')
+            buffer = lines.pop() || ''
+            for (const line of lines) {
+              const t = line.trim()
+              if (!t.startsWith('data:')) continue
+              const payload = t.replace(/^data:\s*/, '')
+              if (payload === '[DONE]') continue
+              try {
+                const json = JSON.parse(payload)
+                const delta = json.choices?.[0]?.delta
+                if (delta?.content) {
+                  answer += delta.content
+                  if (onStreamChunk) onStreamChunk(stripCodeFences(answer))
+                }
+                if (Array.isArray(delta?.tool_calls)) {
+                  for (const tc of delta.tool_calls) {
+                    const idx = tc.index ?? 0
+                    if (!byIndex[idx]) {
+                      byIndex[idx] = { id: tc.id || `tc-${Date.now()}-${round}-${idx}`, name: '', arguments: '' }
+                    }
+                    if (tc.id) byIndex[idx].id = tc.id
+                    if (tc.function?.name) byIndex[idx].name += tc.function.name
+                    if (tc.function?.arguments) byIndex[idx].arguments += tc.function.arguments
+                  }
+                }
+              } catch {
+                // ignore partial SSE JSON frame
+              }
             }
-          } else {
-            const msg = errBody?.error?.message || `HTTP ${response.status}`
-            lastError = `${modelName}: ${msg}`
-            continue
           }
         }
 
-        let answer = ''
-        const nativeToolCallsByIndex: Record<number, { id: string; name: string; arguments: string }> = {}
-
-        if (response.body) {
-          const reader = response.body.getReader()
-          const decoder = new TextDecoder()
-          let buffer = ''
-          let isSSE: boolean | null = null
-
-          while (true) {
-            const { done, value } = await reader.read()
-            if (done) break
-            const chunk = decoder.decode(value, { stream: true })
-            buffer += chunk
-
-            if (isSSE === null) {
-              const trimmed = buffer.trimStart()
-              if (trimmed.startsWith('data:') || trimmed.startsWith(':')) {
-                isSSE = true
-              } else if (trimmed.startsWith('{')) {
-                isSSE = false
-              }
+        if (!isSSE && buffer.trim()) {
+          try {
+            const json = JSON.parse(buffer.trim())
+            const choiceMsg = json.choices?.[0]?.message
+            answer = choiceMsg?.content || ''
+            if (Array.isArray(choiceMsg?.tool_calls)) {
+              choiceMsg.tool_calls.forEach((tc: { id?: string; function?: { name?: string; arguments?: string } }, i: number) => {
+                byIndex[i] = {
+                  id: tc.id || `tc-${Date.now()}-${round}-${i}`,
+                  name: tc.function?.name || '',
+                  arguments: tc.function?.arguments || '',
+                }
+              })
             }
+          } catch {
+            // ignore malformed JSON
+          }
+        }
+      }
+      const toolCalls = Object.keys(byIndex).sort((a, b) => Number(a) - Number(b)).map((k) => byIndex[Number(k)])
+      return { answer, toolCalls }
+    }
 
-            if (isSSE) {
-              const lines = buffer.split('\n')
-              buffer = lines.pop() || ''
-              for (const line of lines) {
-                const t = line.trim()
-                if (!t.startsWith('data:')) continue
-                const payload = t.replace(/^data:\s*/, '')
-                if (payload === '[DONE]') continue
+    for (const modelName of GROQ_FALLBACK_CHAIN) {
+      const supportsParallel = Boolean(MODEL_CAPABILITIES[modelName]?.parallelToolCalls)
+      try {
+        const loopMessages: Array<Record<string, unknown>> = [
+          { role: 'system', content: systemPrompt },
+          ...conversationMessages,
+          { role: 'user', content: userText },
+        ]
+        const accumulatedWriteActions: AiAction[] = []
+        const seenActionKeys = new Set<string>()
+        const rejectedErrors: string[] = []
+        let finalAnswer = ''
+        let lastRequestPayload: Record<string, unknown> | null = null
+        let modelFailed = false
+        const greetingOnly = isSimpleGreeting(userText)
+        let useTools = !greetingOnly
+
+        for (let round = 0; round <= MAX_READ_TOOL_ROUNDS; round += 1) {
+          const forceSynthesis = round === MAX_READ_TOOL_ROUNDS
+          const requestPayload: Record<string, unknown> = {
+            model: modelName,
+            messages: useTools || greetingOnly
+              ? loopMessages
+              : [
+                  { role: 'system', content: `${systemPrompt}\n${TEXT_ACTION_FALLBACK_GUIDE}` },
+                  ...loopMessages.slice(1),
+                ],
+            stream: true,
+            max_tokens: MAX_AI_COMPLETION_TOKENS,
+            temperature: 0.15,
+          }
+          if (useTools) {
+            requestPayload.tools = GROQ_TOOLS
+            requestPayload.tool_choice = forceSynthesis ? 'none' : 'auto'
+            if (supportsParallel && !forceSynthesis) requestPayload.parallel_tool_calls = true
+          }
+          lastRequestPayload = requestPayload
+
+          let response = await fetch('/api/groq/chat', {
+            method: 'POST',
+            headers: apiHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify(requestPayload),
+          })
+          captureQuotaHeaders(response.headers, modelName)
+
+          if (!response.ok) {
+            const errBody = await response.json().catch(() => null)
+            const isToolUnsupported =
+              useTools && (errBody?.error?.message?.includes('tool calling') || errBody?.error?.param === 'tool calling')
+            if (isToolUnsupported) {
+              useTools = false
+              delete requestPayload.tools
+              delete requestPayload.tool_choice
+              delete requestPayload.parallel_tool_calls
+              requestPayload.messages = [
+                { role: 'system', content: `${systemPrompt}\n${TEXT_ACTION_FALLBACK_GUIDE}` },
+                ...loopMessages.slice(1),
+              ]
+              response = await fetch('/api/groq/chat', {
+                method: 'POST',
+                headers: apiHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify(requestPayload),
+              })
+              captureQuotaHeaders(response.headers, modelName)
+              if (!response.ok) {
+                const retryErrBody = await response.json().catch(() => null)
+                lastError = `${modelName}: ${retryErrBody?.error?.message || `HTTP ${response.status}`}`
+                modelFailed = true
+                break
+              }
+            } else {
+              lastError = `${modelName}: ${errBody?.error?.message || `HTTP ${response.status}`}`
+              modelFailed = true
+              break
+            }
+          }
+
+          const { answer, toolCalls } = await readStreamOrJson(response, round)
+          const readCalls = toolCalls.filter((tc) => tc.name === 'query_store_data')
+
+          if (readCalls.length > 0 && round < MAX_READ_TOOL_ROUNDS && useTools) {
+            loopMessages.push({
+              role: 'assistant',
+              content: answer || null,
+              tool_calls: toolCalls.map((tc) => ({
+                id: tc.id,
+                type: 'function',
+                function: { name: tc.name, arguments: tc.arguments },
+              })),
+            })
+            for (const tc of toolCalls) {
+              if (tc.name === 'query_store_data') {
+                let resultObj: Record<string, unknown>
                 try {
-                  const json = JSON.parse(payload)
-                  const delta = json.choices?.[0]?.delta
-
-                  if (delta?.content) {
-                    answer += delta.content
-                    if (onStreamChunk) {
-                      const liveClean = answer
-                        .replace(/```(?:action|json)?\s*\{[\s\S]*?(?:```|`|$)/gi, '')
-                        .replace(/```(?:action|json)?[\s\S]*?(?:```|`|$)/gi, '')
-                        .trim()
-                      onStreamChunk(liveClean)
-                    }
-                  }
-
-                  // Tangkap delta stream tool_calls resmi dari Groq
-                  if (delta?.tool_calls && Array.isArray(delta.tool_calls)) {
-                    for (const tc of delta.tool_calls) {
-                      const idx = tc.index ?? 0
-                      if (!nativeToolCallsByIndex[idx]) {
-                        nativeToolCallsByIndex[idx] = {
-                          id: tc.id || `tc-${Date.now()}-${idx}`,
-                          name: '',
-                          arguments: '',
-                        }
-                      }
-                      if (tc.id) nativeToolCallsByIndex[idx].id = tc.id
-                      if (tc.function?.name) nativeToolCallsByIndex[idx].name += tc.function.name
-                      if (tc.function?.arguments) nativeToolCallsByIndex[idx].arguments += tc.function.arguments
-                    }
-                  }
+                  const args = JSON.parse(tc.arguments.trim() || '{}')
+                  resultObj = await executeReadQuery(args)
                 } catch {
-                  // ignore partial json chunk
+                  resultObj = { error: 'Invalid query_store_data JSON arguments' }
+                }
+                loopMessages.push({
+                  role: 'tool',
+                  tool_call_id: tc.id,
+                  name: tc.name,
+                  content: JSON.stringify(resultObj),
+                })
+              } else {
+                const res = collectWriteAction(
+                  tc.name,
+                  tc.arguments,
+                  tc.id || `act-${Date.now()}-${accumulatedWriteActions.length}`,
+                  accumulatedWriteActions,
+                  seenActionKeys
+                )
+                if (res.ok) {
+                  loopMessages.push({
+                    role: 'tool',
+                    tool_call_id: tc.id,
+                    name: tc.name,
+                    content: JSON.stringify(
+                      res.duplicate
+                        ? { status: 'duplicate_skipped' }
+                        : { status: 'pending_confirmation', count: res.added }
+                    ),
+                  })
+                } else {
+                  rejectedErrors.push(res.error)
+                  loopMessages.push({
+                    role: 'tool',
+                    tool_call_id: tc.id,
+                    name: tc.name,
+                    content: JSON.stringify({ error: res.error }),
+                  })
                 }
               }
             }
+            if (onStreamChunk) onStreamChunk('')
+            continue
           }
 
-          if (!isSSE && buffer.trim()) {
-            try {
-              const json = JSON.parse(buffer.trim())
-              const choiceMsg = json.choices?.[0]?.message
-              answer = choiceMsg?.content || ''
-              if (choiceMsg?.tool_calls && Array.isArray(choiceMsg.tool_calls)) {
-                choiceMsg.tool_calls.forEach((tc: any, i: number) => {
-                  nativeToolCallsByIndex[i] = {
-                    id: tc.id || `tc-${Date.now()}-${i}`,
-                    name: tc.function?.name || '',
-                    arguments: tc.function?.arguments || '',
-                  }
-                })
-              }
-            } catch {
-              // ignore
-            }
+          for (const tc of toolCalls) {
+            if (tc.name === 'query_store_data') continue
+            const res = collectWriteAction(
+              tc.name,
+              tc.arguments,
+              tc.id || `act-${Date.now()}-${accumulatedWriteActions.length}`,
+              accumulatedWriteActions,
+              seenActionKeys
+            )
+            if (!res.ok) rejectedErrors.push(res.error)
           }
+          finalAnswer = answer
+          break
         }
 
-        const actionBlocks: AiAction[] = []
+        if (modelFailed) continue
 
-        // 1. Eksekusi Native Tool Calls dari Groq (tervalidasi ketat sebelum ditampilkan sebagai kartu)
-        const parseValidatedAction = (name: string, parsed: Record<string, any>, fallbackId: string): AiAction | null => {
-          if (!parsed || typeof parsed !== 'object') return null
-          if (name === 'record_sale') {
-            let rawItems: any[] = []
-            if (Array.isArray(parsed.items) && parsed.items.length > 0) {
-              rawItems = parsed.items
-            } else if ((parsed.product_id || parsed.productId) && parsed.quantity != null) {
-              rawItems = [{ product_id: parsed.product_id ?? parsed.productId, quantity: parsed.quantity }]
-            }
-            const saleItems: Array<{ productId: string; quantity: number; price: number }> = []
-            const qtyByProduct = new Map<string, number>()
-            for (const it of rawItems) {
-              const pid = String(it?.product_id ?? it?.productId ?? '')
-              const qty = Number(it?.quantity)
-              const prod = products.find((p) => p.id === pid)
-              if (!prod || !Number.isInteger(qty) || qty < 1 || qty > 10000) return null
-              const nextQty = (qtyByProduct.get(prod.id) ?? 0) + qty
-              if (nextQty > prod.stock) return null
-              qtyByProduct.set(prod.id, nextQty)
-              saleItems.push({ productId: prod.id, quantity: qty, price: prod.price })
-            }
-            if (saleItems.length === 0) return null
-            if (parsed.payment !== 'Tunai' && parsed.payment !== 'QRIS') return null
-            const total = saleItems.reduce((s, it) => s + it.price * it.quantity, 0)
-            const payment: 'Tunai' | 'QRIS' = parsed.payment
-            return {
-              id: fallbackId,
-              action: 'record_sale',
-              description:
-                typeof parsed.description === 'string' && parsed.description.trim()
-                  ? parsed.description.trim().slice(0, 140)
-                  : `Catat transaksi penjualan ${saleItems.length} produk (${formatRupiah(total)}) via ${payment}`,
-              params: { items: saleItems, payment },
-              status: 'pending',
-            }
-          }
-          if (name === 'adjust_stock') {
-            const pid = String(parsed.product_id ?? parsed.productId ?? '')
-            const delta = Number(parsed.delta)
-            const prod = products.find((p) => p.id === pid)
-            const reason = String(parsed.reason ?? parsed.description ?? '').trim().slice(0, 120)
-            if (!prod || !reason || !Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 100000 || prod.stock + delta < 0) return null
-            return {
-              id: fallbackId,
-              action: 'adjust_stock',
-              description: `${delta > 0 ? 'Tambah' : 'Kurangi'} stok ${prod.name} sebanyak ${Math.abs(delta)} (${reason})`,
-              params: { productId: prod.id, delta, reason },
-              status: 'pending',
-            }
-          }
-          if (name === 'record_expense') {
-            const amount = Number(parsed.amount)
-            const desc = String(parsed.description ?? '').trim().slice(0, 120)
-            if (!desc || !Number.isInteger(amount) || amount <= 0 || amount > MAX_AI_AMOUNT) return null
-            return {
-              id: fallbackId,
-              action: 'record_expense',
-              description: `Catat beban ${desc} senilai ${formatRupiah(amount)}`,
-              params: { description: desc, amount },
-              status: 'pending',
-            }
-          }
-          if (name === 'update_price') {
-            const pid = String(parsed.product_id ?? parsed.productId ?? '')
-            const newPrice = Number(parsed.new_price ?? parsed.newPrice)
-            const prod = products.find((p) => p.id === pid)
-            if (!prod || !Number.isInteger(newPrice) || newPrice < 0 || newPrice > MAX_AI_AMOUNT) return null
-            return {
-              id: fallbackId,
-              action: 'update_price',
-              description: `Ubah harga jual ${prod.name} menjadi ${formatRupiah(newPrice)}`,
-              params: { productId: prod.id, newPrice },
-              status: 'pending',
-            }
-          }
-          if (name === 'update_payment_hotkeys') {
-            const tunai = String(parsed.tunai ?? '').trim().toUpperCase()
-            const qris = String(parsed.qris ?? '').trim().toUpperCase()
-            if (!AI_HOTKEY_PATTERN.test(tunai) || !AI_HOTKEY_PATTERN.test(qris) || tunai === qris) return null
-            return {
-              id: fallbackId,
-              action: 'update_payment_hotkeys',
-              description: `Ubah hotkey pembayaran: Tunai [${tunai}], QRIS [${qris}]`,
-              params: { tunai, qris },
-              status: 'pending',
-            }
-          }
-          return null
-        }
+        const actionBlocks: AiAction[] = [...accumulatedWriteActions]
 
-        let rejectedNativeToolCount = 0
-        const nativeIndexes = Object.keys(nativeToolCallsByIndex).sort((a, b) => Number(a) - Number(b))
-        if (nativeIndexes.length > 0) {
-          for (const k of nativeIndexes) {
-            const tc = nativeToolCallsByIndex[Number(k)]
-            try {
-              const parsed = JSON.parse(tc.arguments.trim())
-              const act = parseValidatedAction(tc.name, parsed, tc.id || `act-${Date.now()}-${actionBlocks.length}`)
-              if (act) actionBlocks.push(act)
-              else rejectedNativeToolCount += 1
-            } catch {
-              rejectedNativeToolCount += 1
-            }
-          }
-        }
-
-        // 2. Ekstrak Action Card hanya dari blok ```action (fallback jika model tidak mendukung native tool calling)
-        if (actionBlocks.length === 0 && rejectedNativeToolCount === 0) {
+        // Fallback text ```action block ONLY when no native tool calls succeeded or failed
+        if (actionBlocks.length === 0 && rejectedErrors.length === 0) {
           const blockRegex = /```action\s*(\{[\s\S]*?\})\s*(?:```|`|$)/gi
           let matchResult
-          while ((matchResult = blockRegex.exec(answer)) !== null) {
+          while ((matchResult = blockRegex.exec(finalAnswer)) !== null) {
             try {
               const parsed = JSON.parse(matchResult[1].trim())
-              const act = parseValidatedAction(String(parsed?.type || ''), parsed, `act-${Date.now()}-${actionBlocks.length}`)
-              if (act) actionBlocks.push(act)
+              collectWriteAction(
+                String(parsed?.type || ''),
+                JSON.stringify(parsed),
+                `act-${Date.now()}-${actionBlocks.length}`,
+                actionBlocks,
+                seenActionKeys
+              )
             } catch {
-              // Abaikan JSON parse error
+              // ignore malformed fallback block
             }
           }
         }
 
-        // Bersihkan seluruh blok action / json / code blocks dari chat bubble agar tidak terekspos
-        let cleanText = answer
-          .replace(/```action\s*\{[\s\S]*?\}\s*(?:```|`|$)/gi, '')
-          .replace(/```(?:action|json)?[\s\S]*?(?:```|`|$)/gi, '')
-          .trim()
+        let cleanText = stripCodeFences(finalAnswer)
 
-        if (!cleanText && actionBlocks.length === 0 && rejectedNativeToolCount > 0) {
-          cleanText = 'Usulan perubahan tidak dapat diproses karena parameter tidak valid, produk tidak ditemukan, atau jumlah melebihi stok yang tersedia. Silakan periksa kembali nilai yang diminta.'
+        if (!cleanText && actionBlocks.length === 0 && rejectedErrors.length > 0) {
+          cleanText = `Usulan perubahan tidak dapat diproses karena parameter tidak valid, data tidak ditemukan, atau jumlah melebihi stok yang tersedia. Silakan periksa kembali nilai yang diminta.`
         }
 
-        // Pengaman anti-halusinasi: jika model mengklaim telah menyiapkan kartu konfirmasi
-        // tanpa benar-benar memanggil tool, ulangi sekali dengan tool_choice: 'required'.
-        const claimsPreparedCard = /(?:telah|sudah)\s+menyiapkan\s+(?:dua\s+|beberapa\s+)?(?:kartu|pencatatan|penyesuaian|perubahan)/i.test(cleanText)
-        if (actionBlocks.length === 0 && rejectedNativeToolCount === 0 && claimsPreparedCard && requestPayload.tools) {
+        // Anti-hallucination guard: catch both "kartu sudah disiapkan" and "sudah diubah/disimpan" claims without any write tool call
+        if (actionBlocks.length === 0 && rejectedErrors.length === 0 && claimsWriteWithoutTool(cleanText) && useTools && lastRequestPayload) {
           try {
-            const retryPayload = {
-              ...requestPayload,
+            const retryPayload: Record<string, unknown> = {
+              ...lastRequestPayload,
               stream: false,
+              tools: WRITE_ONLY_GROQ_TOOLS,
               tool_choice: 'required',
             }
+            if (!supportsParallel) delete retryPayload.parallel_tool_calls
             const retryRes = await fetch('/api/groq/chat', {
               method: 'POST',
               headers: apiHeaders({ 'Content-Type': 'application/json' }),
               body: JSON.stringify(retryPayload),
             })
+            captureQuotaHeaders(retryRes.headers, modelName)
             if (retryRes.ok) {
               const retryJson = await retryRes.json().catch(() => null)
               const retryCalls = retryJson?.choices?.[0]?.message?.tool_calls || []
               for (let ri = 0; ri < retryCalls.length; ri += 1) {
                 const tc = retryCalls[ri]
-                try {
-                  const parsed = JSON.parse(String(tc?.function?.arguments || '{}').trim())
-                  const act = parseValidatedAction(String(tc?.function?.name || ''), parsed, tc?.id || `act-retry-${Date.now()}-${ri}`)
-                  if (act) actionBlocks.push(act)
-                } catch {
-                  rejectedNativeToolCount += 1
-                }
+                const res = collectWriteAction(
+                  String(tc?.function?.name || ''),
+                  String(tc?.function?.arguments || '{}'),
+                  tc?.id || `act-retry-${Date.now()}-${ri}`,
+                  actionBlocks,
+                  seenActionKeys
+                )
+                if (!res.ok) rejectedErrors.push(res.error)
               }
             }
           } catch {
-            // fallback ke pesan jujur di bawah
+            // fall through to honest message below
           }
           if (actionBlocks.length === 0) {
-            cleanText = rejectedNativeToolCount > 0
+            cleanText = rejectedErrors.length > 0
               ? 'Usulan perubahan tidak dapat diproses karena parameter tidak valid atau jumlah melebihi stok yang tersedia.'
-              : 'Maaf, sistem tidak menghasilkan kartu konfirmasi untuk permintaan tersebut. Silakan ulangi permintaan dengan lebih singkat.'
+              : 'Belum ada perubahan data atau kartu konfirmasi yang dibuat. Silakan ulangi permintaan dengan ID produk/nota dan jumlah yang jelas.'
           }
         }
 
-        // Jika model hanya mengeluarkan tool calls tanpa teks (misal gpt-oss-120b), siapkan teks pengantar kasir ramah
         if (!cleanText && actionBlocks.length > 0) {
           if (actionBlocks.some((a) => a.action === 'record_sale')) {
-            cleanText = `Baik, saya telah menyiapkan pencatatan transaksi penjualan kasir untuk Anda. Silakan periksa rincian di bawah:`
+            cleanText = 'Baik, saya telah menyiapkan pencatatan transaksi penjualan kasir untuk Anda. Silakan periksa rincian di bawah:'
+          } else if (actionBlocks.some((a) => a.action === 'update_sale' || a.action === 'cancel_sale_item')) {
+            cleanText = 'Baik, saya telah menyiapkan kartu konfirmasi perubahan nota untuk Anda. Silakan periksa rincian di bawah:'
           } else if (actionBlocks.some((a) => a.action === 'adjust_stock')) {
-            cleanText = `Baik, saya telah menyiapkan kartu penyesuaian stok produk toko. Silakan periksa dan konfirmasi di bawah:`
-          } else if (actionBlocks.some((a) => a.action === 'record_expense')) {
-            cleanText = `Baik, saya telah menyiapkan pencatatan beban operasional toko ke laporan keuangan. Silakan periksa di bawah:`
+            cleanText = 'Baik, saya telah menyiapkan kartu penyesuaian stok produk toko. Silakan periksa dan konfirmasi di bawah:'
+          } else if (actionBlocks.some((a) => a.action === 'record_expense' || a.action === 'update_expense' || a.action === 'delete_expense')) {
+            cleanText = 'Baik, saya telah menyiapkan kartu konfirmasi beban operasional toko. Silakan periksa di bawah:'
           } else {
             cleanText = `Saya telah menyiapkan ${actionBlocks.length} tindakan sistem untuk Anda. Silakan periksa kartu di bawah:`
           }
         }
 
-        if (!cleanText && actionBlocks.length === 0) {
-          continue
-        }
+        if (!cleanText && actionBlocks.length === 0) continue
 
         setEngineError(null)
         return {
+          ok: true,
           text: cleanText,
           action: actionBlocks[0],
           actions: actionBlocks,
@@ -1454,9 +672,11 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
       }
     }
 
-    // Jika seluruh model pada fallback chain gagal, fallback ke engine lokal dan berikan peringatan
-    setEngineError(`Layanan AI tidak merespons (${lastError}). Menggunakan mode lokal sementara.`)
-    return processQuery(userText, history)
+    const reason = lastError ? ` (${lastError})` : ''
+    return {
+      ok: false,
+      error: `Layanan AI tidak dapat memproses pesan${reason}. Pesan Anda dikembalikan ke kolom input.`,
+    }
   }
 
   const handleSend = async (overrideText?: string) => {
@@ -1484,12 +704,13 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
       streaming: true,
     }
 
+    setEngineError(null)
     onUpdateMessages((prev) => [...prev, userMsg, placeholderAssistantMsg])
-    onCommitMessages?.([userMsg])
     setInput('')
     setLoading(true)
 
     const onStreamChunk = (partialText: string) => {
+      if (!groqEnabledRef.current) return
       onUpdateMessages((prev) =>
         prev.map((m) => (m.id === assistantId ? { ...m, text: partialText } : m))
       )
@@ -1498,6 +719,21 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
     // Teruskan riwayat pesan (termasuk userMsg yang baru dikirim) ke Groq
     const currentHistory = [...messages, userMsg]
     const response = await callGroqChat(userText, currentHistory, onStreamChunk)
+
+    if (!groqEnabledRef.current) {
+      onUpdateMessages((prev) => prev.filter((m) => m.id !== userMsg.id && m.id !== assistantId))
+      setLoading(false)
+      return
+    }
+
+    if (!response.ok) {
+      onUpdateMessages((prev) => prev.filter((m) => m.id !== userMsg.id && m.id !== assistantId))
+      setInput(userText)
+      setEngineError(response.error)
+      setLoading(false)
+      requestAnimationFrame(() => composerRef.current?.focus())
+      return
+    }
 
     const finalAssistantMsg: AiMessage = {
       ...placeholderAssistantMsg,
@@ -1581,18 +817,34 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
       time: timeStr,
       streaming: true,
     }
+    const previousMessages = messages
     const nextHistory = [...prefix, editedUserMsg]
+    setEngineError(null)
     cancelEditMessage()
     onUpdateMessages([...nextHistory, placeholderAssistantMsg])
     setLoading(true)
 
     const onStreamChunk = (partialText: string) => {
+      if (!groqEnabledRef.current) return
       onUpdateMessages((prev) =>
         prev.map((m) => (m.id === assistantId ? { ...m, text: partialText } : m))
       )
     }
 
     const response = await callGroqChat(trimmed, nextHistory, onStreamChunk)
+    if (!groqEnabledRef.current) {
+      onUpdateMessages(previousMessages)
+      setLoading(false)
+      return
+    }
+    if (!response.ok) {
+      onUpdateMessages(previousMessages)
+      setEditingId(msgId)
+      setEditDraft(trimmed)
+      setEngineError(response.error)
+      setLoading(false)
+      return
+    }
     const finalAssistantMsg: AiMessage = {
       ...placeholderAssistantMsg,
       text: response.text,
@@ -1633,36 +885,113 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
     if (updated) onCommitMessages?.([updated])
   }
 
-  const runActionCallback = (action: AiAction): boolean => {
-    let applied: boolean | void = false
+  const runActionCallback = async (action: AiAction): Promise<{ ok: true } | { ok: false; error: string }> => {
+    let applied: boolean | string | void = false
     if (action.action === 'adjust_stock' && onAdjustStock) {
-      applied = onAdjustStock(action.params.productId, action.params.delta, action.params.reason)
+      applied = await onAdjustStock(action.params.productId, action.params.delta, action.params.reason)
     } else if (action.action === 'record_sale' && onRecordSale && action.params.items) {
-      applied = onRecordSale(action.params.items, action.params.payment || 'Tunai')
+      applied = await onRecordSale(action.params.items, action.params.payment || 'Tunai')
+    } else if (action.action === 'update_sale' && onUpdateSale) {
+      applied = await onUpdateSale(action.params.saleId, {
+        ...(action.params.itemUpdates ? { itemUpdates: action.params.itemUpdates } : {}),
+        ...(action.params.payment ? { payment: action.params.payment } : {}),
+        ...(action.params.date ? { date: action.params.date } : {}),
+      })
+    } else if (action.action === 'cancel_sale_item' && onCancelSaleItem) {
+      applied = await onCancelSaleItem(action.params.saleId, action.params.productId, action.params.quantity)
     } else if (action.action === 'record_expense' && onRecordExpense) {
-      applied = onRecordExpense(action.params.description, action.params.amount)
+      applied = await onRecordExpense(action.params.description, action.params.amount)
+    } else if (action.action === 'update_expense' && onUpdateExpense) {
+      applied = await onUpdateExpense(action.params.expenseId, {
+        ...(action.params.label !== undefined ? { label: action.params.label } : {}),
+        ...(action.params.amount !== undefined ? { amount: action.params.amount } : {}),
+        ...(action.params.date !== undefined ? { date: action.params.date } : {}),
+      })
+    } else if (action.action === 'delete_expense' && onDeleteExpense) {
+      applied = await onDeleteExpense(action.params.expenseId)
     } else if (action.action === 'update_price' && onUpdatePrice) {
-      applied = onUpdatePrice(action.params.productId, action.params.newPrice)
+      applied = await onUpdatePrice(action.params.productId, action.params.newPrice)
     } else if (action.action === 'add_product' && onAddProduct && action.params.product) {
-      applied = onAddProduct(action.params.product)
+      applied = await onAddProduct(action.params.product)
+    } else if (action.action === 'update_product' && onUpdateProduct) {
+      applied = await onUpdateProduct(action.params.productId, action.params.updates)
+    } else if (action.action === 'toggle_product_active' && onToggleProductActive) {
+      applied = await onToggleProductActive(action.params.productId, action.params.active)
+    } else if (action.action === 'delete_product' && onDeleteProduct) {
+      applied = await onDeleteProduct(action.params.productId)
     } else if (action.action === 'update_payment_hotkeys' && onUpdatePaymentHotkeys) {
-      applied = onUpdatePaymentHotkeys({ tunai: action.params.tunai, qris: action.params.qris })
+      applied = await onUpdatePaymentHotkeys({ tunai: action.params.tunai, qris: action.params.qris })
+    } else if (action.action === 'update_profile' && onUpdateProfile) {
+      applied = await onUpdateProfile(action.params.updates)
+    } else if (action.action === 'run_backup' && onRunBackup) {
+      applied = await onRunBackup()
+    } else if (action.action === 'clear_sample_data' && onClearSampleData) {
+      applied = await onClearSampleData()
+    } else if (action.action === 'reset_all_stock' && onResetAllStock) {
+      applied = await onResetAllStock()
+    } else if (action.action === 'reset_finance' && onResetFinance) {
+      applied = await onResetFinance(Boolean(action.params.restoreStock))
     }
-    return applied !== false
+    if (typeof applied === 'string') return { ok: false, error: applied }
+    if (applied === false) return { ok: false, error: 'Gagal menerapkan perubahan. Periksa stok atau data terbaru lalu coba lagi.' }
+    return { ok: true }
   }
 
-  const handleApplyAction = (msgId: string, action: AiAction) => {
-    if (!groqEnabled) return
-    if (!runActionCallback(action)) return
-    commitActionStatus(msgId, [action.id], 'applied')
+  const handleApplyAction = async (msgId: string, action: AiAction) => {
+    if (!groqEnabled || applyingIds[action.id]) return
+    setApplyingIds((prev) => ({ ...prev, [action.id]: true }))
+    setApplyErrors((prev) => {
+      if (!prev[action.id]) return prev
+      const next = { ...prev }
+      delete next[action.id]
+      return next
+    })
+    try {
+      const result = await runActionCallback(action)
+      if (!result.ok) {
+        setApplyErrors((prev) => ({ ...prev, [action.id]: result.error }))
+        return
+      }
+      commitActionStatus(msgId, [action.id], 'applied')
+    } catch {
+      setApplyErrors((prev) => ({ ...prev, [action.id]: 'Gagal menghubungi server. Perubahan belum diterapkan.' }))
+    } finally {
+      setApplyingIds((prev) => {
+        const next = { ...prev }
+        delete next[action.id]
+        return next
+      })
+    }
   }
 
-  const handleApplyAllActions = (msgId: string, actions: AiAction[]) => {
+  const handleApplyAllActions = async (msgId: string, actions: AiAction[]) => {
     if (!groqEnabled) return
     const appliedIds: string[] = []
     for (const action of actions) {
-      if (action.status !== 'pending') continue
-      if (runActionCallback(action)) appliedIds.push(action.id)
+      if (action.status !== 'pending' || applyingIds[action.id]) continue
+      setApplyingIds((prev) => ({ ...prev, [action.id]: true }))
+      try {
+        const result = await runActionCallback(action)
+        if (result.ok) {
+          appliedIds.push(action.id)
+          setApplyErrors((prev) => {
+            if (!prev[action.id]) return prev
+            const next = { ...prev }
+            delete next[action.id]
+            return next
+          })
+        } else {
+          setApplyErrors((prev) => ({ ...prev, [action.id]: result.error }))
+        }
+      } catch {
+        setApplyErrors((prev) => ({ ...prev, [action.id]: 'Gagal menghubungi server. Perubahan belum diterapkan.' }))
+      } finally {
+        setApplyingIds((prev) => {
+          const next = { ...prev }
+          delete next[action.id]
+          return next
+        })
+      }
     }
     if (appliedIds.length > 0) commitActionStatus(msgId, appliedIds, 'applied')
   }
@@ -1802,6 +1131,210 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
       )
     }
 
+    if (action.action === 'update_sale') {
+      const targetSale = sales.find((s) => s.id === action.params.saleId)
+      const firstUpd = Array.isArray(action.params.itemUpdates) ? action.params.itemUpdates[0] : null
+      const prod = firstUpd ? products.find((p) => p.id === firstUpd.productId) : undefined
+      const existingItem = targetSale && firstUpd ? targetSale.items.find((it) => it.productId === firstUpd.productId) : undefined
+      const oldQty = existingItem?.quantity ?? 0
+      const newQty = firstUpd ? Number(firstUpd.quantity) : oldQty
+      const diff = newQty - oldQty
+      const unitPrice = existingItem?.price ?? prod?.price ?? 0
+      const projectedTotal = targetSale ? targetSale.total + diff * unitPrice : null
+      return (
+        <dl className="proposal-ledger">
+          <div className="proposal-ledger-row">
+            <dt>Nota</dt>
+            <dd><code>{action.params.saleId}</code></dd>
+          </div>
+          {firstUpd && (
+            <div className="proposal-ledger-row">
+              <dt>{prod ? prod.name : firstUpd.productId}</dt>
+              <dd className="num">{oldQty} → {newQty} unit</dd>
+            </div>
+          )}
+          {prod && firstUpd && action.status === 'pending' && (
+            <div className="proposal-ledger-row">
+              <dt>Stok sesudah</dt>
+              <dd className="num">{prod.stock} → {Math.max(0, prod.stock - diff)} unit</dd>
+            </div>
+          )}
+          {action.params.payment && (
+            <div className="proposal-ledger-row">
+              <dt>Pembayaran</dt>
+              <dd>{targetSale ? `${targetSale.payment} → ` : ''}{action.params.payment}</dd>
+            </div>
+          )}
+          {action.params.date && (
+            <div className="proposal-ledger-row">
+              <dt>Tanggal</dt>
+              <dd>{targetSale?.date ? `${targetSale.date} → ` : ''}{action.params.date}</dd>
+            </div>
+          )}
+          {targetSale && firstUpd && projectedTotal !== null && action.status === 'pending' && (
+            <div className="proposal-ledger-row is-total">
+              <dt>Total nota</dt>
+              <dd className="num">{formatRupiah(targetSale.total)} → {formatRupiah(Math.max(0, projectedTotal))}</dd>
+            </div>
+          )}
+        </dl>
+      )
+    }
+
+    if (action.action === 'cancel_sale_item') {
+      const targetSale = sales.find((s) => s.id === action.params.saleId)
+      const existingItem = targetSale?.items.find((it) => it.productId === action.params.productId)
+      const prod = products.find((p) => p.id === action.params.productId)
+      const qty = Number(action.params.quantity)
+      return (
+        <dl className="proposal-ledger">
+          <div className="proposal-ledger-row">
+            <dt>Nota</dt>
+            <dd><code>{action.params.saleId}</code></dd>
+          </div>
+          <div className="proposal-ledger-row">
+            <dt>Produk</dt>
+            <dd>{prod ? prod.name : action.params.productId} (−{qty} unit)</dd>
+          </div>
+          {existingItem && (
+            <div className="proposal-ledger-row is-total">
+              <dt>Pengembalian</dt>
+              <dd className="num is-negative">−{formatRupiah(existingItem.price * qty)}</dd>
+            </div>
+          )}
+        </dl>
+      )
+    }
+
+    if (action.action === 'update_expense' || action.action === 'delete_expense') {
+      const exp = expenses.find((e) => e.id === action.params.expenseId)
+      return (
+        <dl className="proposal-ledger">
+          <div className="proposal-ledger-row">
+            <dt>Keterangan</dt>
+            <dd>{action.params.label ?? exp?.label ?? action.params.expenseId}</dd>
+          </div>
+          {(action.params.amount !== undefined || exp) && (
+            <div className="proposal-ledger-row is-total">
+              <dt>Nominal</dt>
+              <dd className="num">{formatRupiah(action.params.amount ?? exp?.amount ?? 0)}</dd>
+            </div>
+          )}
+          {action.params.date && (
+            <div className="proposal-ledger-row">
+              <dt>Tanggal</dt>
+              <dd>{action.params.date}</dd>
+            </div>
+          )}
+        </dl>
+      )
+    }
+
+    if (action.action === 'add_product' && action.params.product) {
+      const np = action.params.product
+      return (
+        <dl className="proposal-ledger">
+          <div className="proposal-ledger-row">
+            <dt>Nama produk</dt>
+            <dd>{np.name}</dd>
+          </div>
+          <div className="proposal-ledger-row">
+            <dt>Barcode</dt>
+            <dd><code>{np.barcode}</code></dd>
+          </div>
+          <div className="proposal-ledger-row">
+            <dt>Stok awal</dt>
+            <dd className="num">{np.stock} unit</dd>
+          </div>
+          <div className="proposal-ledger-row is-total">
+            <dt>Harga jual</dt>
+            <dd className="num">{formatRupiah(np.price)}</dd>
+          </div>
+        </dl>
+      )
+    }
+
+    if (action.action === 'update_product' || action.action === 'toggle_product_active' || action.action === 'delete_product') {
+      const prod = products.find((p) => p.id === action.params.productId)
+      const upd = action.params.updates || {}
+      return (
+        <dl className="proposal-ledger">
+          <div className="proposal-ledger-row">
+            <dt>Produk</dt>
+            <dd>{prod ? prod.name : action.params.productId}</dd>
+          </div>
+          {action.action === 'toggle_product_active' && (
+            <div className="proposal-ledger-row">
+              <dt>Status</dt>
+              <dd>{action.params.active ? 'Aktif di kasir' : 'Nonaktif (disembunyikan)'}</dd>
+            </div>
+          )}
+          {upd.name !== undefined && (
+            <div className="proposal-ledger-row">
+              <dt>Nama baru</dt>
+              <dd>{upd.name}</dd>
+            </div>
+          )}
+          {upd.barcode !== undefined && (
+            <div className="proposal-ledger-row">
+              <dt>Barcode baru</dt>
+              <dd><code>{upd.barcode}</code></dd>
+            </div>
+          )}
+          {upd.price !== undefined && (
+            <div className="proposal-ledger-row">
+              <dt>Harga baru</dt>
+              <dd className="num">{formatRupiah(upd.price)}</dd>
+            </div>
+          )}
+          {upd.stock !== undefined && (
+            <div className="proposal-ledger-row">
+              <dt>Stok baru</dt>
+              <dd className="num">{upd.stock} unit</dd>
+            </div>
+          )}
+        </dl>
+      )
+    }
+
+    if (action.action === 'update_profile' && action.params.updates) {
+      const profileLabels: Record<string, string> = {
+        unitName: 'Nama unit usaha',
+        schoolName: 'Nama sekolah',
+        foundationName: 'Yayasan',
+        address: 'Alamat',
+        phone: 'Telepon',
+        email: 'Email',
+        website: 'Website',
+        openingCash: 'Modal kas awal',
+        costRatioPercent: 'Rasio HPP',
+      }
+      const entries = Object.entries(action.params.updates)
+      return (
+        <dl className="proposal-ledger">
+          {entries.map(([key, value]) => (
+            <div key={key} className="proposal-ledger-row">
+              <dt>{profileLabels[key] || key}</dt>
+              <dd className={key === 'openingCash' || key === 'costRatioPercent' ? 'num' : undefined}>
+                {key === 'openingCash' ? formatRupiah(Number(value)) : key === 'costRatioPercent' ? `${value}%` : String(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )
+    }
+
+    if (action.action === 'reset_finance') {
+      return (
+        <dl className="proposal-ledger">
+          <div className="proposal-ledger-row">
+            <dt>Pengembalian stok</dt>
+            <dd>{action.params.restoreStock ? 'Kembalikan stok terjual' : 'Pertahankan stok sekarang'}</dd>
+          </div>
+        </dl>
+      )
+    }
+
     return null
   }
 
@@ -1828,10 +1361,18 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
 
   return (
     <section className={`ai-page ${variant === 'floating' ? 'ai-floating' : 'ai-page-full'}`}>
-      {variant === 'page' && groqEnabled && engineError && (
-        <div className="ai-engine-banner" role="status" title={engineError}>
-          <Warning size={14} weight="bold" aria-hidden="true" />
-          <span>Mode lokal sementara (layanan AI tidak merespons)</span>
+      {groqEnabled && engineError && (
+        <div className="ai-engine-banner" role="alert">
+          <Warning size={15} weight="bold" aria-hidden="true" />
+          <span className="ai-engine-banner-text">{engineError}</span>
+          <button
+            type="button"
+            className="ai-engine-banner-close"
+            aria-label="Tutup peringatan"
+            onClick={() => setEngineError(null)}
+          >
+            <X size={13} weight="bold" aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -1963,8 +1504,8 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
                               <button
                                 type="button"
                                 className="proposal-btn-apply batch-apply-btn"
-                                disabled={!groqEnabled}
-                                onClick={() => handleApplyAllActions(msg.id, msgActions)}
+                                disabled={!groqEnabled || msgActions.some((a) => applyingIds[a.id])}
+                                onClick={() => void handleApplyAllActions(msg.id, msgActions)}
                               >
                                 <Check size={13} weight="bold" aria-hidden="true" />
                                 <span>Terapkan Semua ({pendingCount})</span>
@@ -2011,6 +1552,9 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
                               <div className="proposal-content">
                                 <h4 className="proposal-title">{action.description}</h4>
                                 {renderActionDetails(action)}
+                                {applyErrors[action.id] && action.status === 'pending' && (
+                                  <p className="proposal-apply-error" role="alert">{applyErrors[action.id]}</p>
+                                )}
                               </div>
 
                               {action.status === 'pending' ? (
@@ -2018,6 +1562,7 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
                                   <button
                                     type="button"
                                     className="proposal-btn-dismiss"
+                                    disabled={Boolean(applyingIds[action.id])}
                                     onClick={() => handleRejectAction(msg.id, action.id)}
                                   >
                                     Batalkan
@@ -2025,11 +1570,11 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
                                   <button
                                     type="button"
                                     className="proposal-btn-apply"
-                                    disabled={!groqEnabled}
-                                    onClick={() => handleApplyAction(msg.id, action)}
+                                    disabled={!groqEnabled || Boolean(applyingIds[action.id])}
+                                    onClick={() => void handleApplyAction(msg.id, action)}
                                   >
                                     <Check size={14} weight="bold" aria-hidden="true" />
-                                    <span>Terapkan Perubahan</span>
+                                    <span>{applyingIds[action.id] ? 'Menyimpan...' : 'Terapkan Perubahan'}</span>
                                   </button>
                                 </div>
                               ) : (
@@ -2077,8 +1622,12 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
         </div>
 
         <div className="ai-composer-wrap">
-          <div className={`ai-input-bar${!groqEnabled ? ' is-disabled' : ''}`}>
+          <div
+            className={`ai-input-bar${!groqEnabled ? ' is-disabled' : ''}`}
+            style={{ anchorName: composerAnchorName } as CSSProperties}
+          >
             <textarea
+              ref={composerRef}
               rows={1}
               aria-label="Pesan untuk asisten"
               aria-describedby={!groqEnabled ? 'ai-groq-disabled-notice' : undefined}
@@ -2095,15 +1644,30 @@ Format in supported GFM Markdown (no raw HTML or fenced code blocks), no em-dash
                 }
               }}
             />
-            <button
-              type="button"
-              className="ai-send-btn"
-              disabled={!groqEnabled || !input.trim() || loading}
-              onClick={() => void handleSend()}
-            >
-              <PaperPlaneTilt size={15} weight="bold" aria-hidden="true" />
-              <span>Kirim</span>
-            </button>
+            <div className="ai-input-actions">
+              {groqEnabled && (
+                <AiQuotaWidget
+                  quotaStore={quotaStore}
+                  defaultModel={GROQ_FALLBACK_CHAIN[0]}
+                  contextEstimate={contextEstimate}
+                  anchorName={composerAnchorName}
+                  onQuotaStoreChange={setQuotaStore}
+                  onOpenChange={(nextOpen) => {
+                    setQuotaOpen(nextOpen)
+                    if (nextOpen) setQuotaStore(loadGroqQuotaStore())
+                  }}
+                />
+              )}
+              <button
+                type="button"
+                className="ai-send-btn"
+                disabled={!groqEnabled || !input.trim() || loading}
+                onClick={() => void handleSend()}
+              >
+                <PaperPlaneTilt size={15} weight="bold" aria-hidden="true" />
+                <span>Kirim</span>
+              </button>
+            </div>
           </div>
           {variant === 'page' && groqEnabled && (
             <p className="ai-composer-hint">
